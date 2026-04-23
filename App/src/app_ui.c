@@ -194,3 +194,29 @@ void Task_DisplayUpdate(void) {
     }
     if (++idx >= NUM_SCAN_GROUPS) idx = 0;
 }
+
+static bool s_is_lamp_on = false; // 记录大灯当前状态
+
+/**
+ * @brief 自动大灯逻辑任务
+ * @note 建议调度周期：50ms - 100ms
+ */
+void App_Headlight_Control_Task(void) {
+    uint32_t v_light = bsp_adc_get_filtered_voltage(); // 获取滤波后的电压 (mV)
+
+    // 业务逻辑实现
+    if (!s_is_lamp_on) {
+        // 如果灯是关的，电压超过 1.5V (1500) 则开灯
+        if (v_light > 1500) {
+            std_gpio_set_pin(GPIOA, GPIO_HEADLIGHT_PIN); // 高电平导通 NPN
+            s_is_lamp_on = true;
+        }
+    } 
+    else {
+        // 如果灯是开的，电压低于 2.1V (2100mV) 则关灯
+        if (v_light < 2100) {
+            std_gpio_reset_pin(GPIOA, GPIO_HEADLIGHT_PIN); // 低电平截止 NPN
+            s_is_lamp_on = false;
+        }
+    }
+}

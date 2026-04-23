@@ -15,6 +15,7 @@ void BSP_GPIO_Init(void)
     std_gpio_init(GPIOB, &gpio_init);
     // 默认全部拉高（关闭 PMOS 供电）
     std_gpio_set_pin(GPIOB, gpio_init.pin);
+    // 默认关闭头灯
     std_gpio_reset_pin(GPIOB, GPIO_HEADLIGHT_PIN);
 
     // 初始化 SM16306 相关引脚 (PA0, PA1, PA6)

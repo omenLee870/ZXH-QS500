@@ -11,6 +11,7 @@ void BSP_ADC_Init(void);
 uint16_t BSP_ADC_ReadValue(void);
 void BSP_ADC_Software_Calibrate(void);
 void tim3_init(void);
-uint32_t bsp_adc_get_adcvalue(void);
+// uint32_t bsp_adc_get_adcvalue(void);
+uint32_t bsp_adc_get_filtered_voltage(void);
 
 #endif

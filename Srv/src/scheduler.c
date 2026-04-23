@@ -13,6 +13,7 @@ extern volatile uint32_t sys_tick_1ms;
 extern void Task_DisplayUpdate(void);
 extern void YXT_Decode_Task(void);
 extern void App_UI_Logic_Task(void);
+extern void App_Headlight_Control_Task(void);
 
 
 static Task_t task_list[] = {
@@ -20,6 +21,7 @@ static Task_t task_list[] = {
     {Task_DisplayUpdate,   4,        0},  // 物理扫描：4ms切一组灯，保证不闪烁
     {YXT_Decode_Task,      15,       0},  // 协议解码：15ms解析一次收到的位
     {App_UI_Logic_Task,    50,       0},  // 业务映射：50ms把速度/挡位算成显存位图
+    {App_Headlight_Control_Task, 20, 0},  // 大灯控制
 };
 
 #define TASK_COUNT (sizeof(task_list) / sizeof(task_list[0]))
