@@ -15,6 +15,10 @@
 *.uvopt
 *.uvgui.*
 
+# VS Code 配置
+.vscode/
+*.code-workspace
+
 # 编译临时文件夹
 **/list/
 **/obj/

@@ -3,7 +3,7 @@
 
 // 1. 速度换算系数 (对应你代码中的 C_YXT_SPEED，用于霍尔脉冲模式)
 #ifndef C_YXT_SPEED
-#define C_YXT_SPEED        15  // 基础比例系数，调大则显示速度变慢，调小则变快
+#define C_YXT_SPEED        18  // 基础比例系数，调大则显示速度变慢，调小则变快
 #endif
 
 #ifndef R_YXT_SPEED_SET
@@ -16,6 +16,12 @@
 #define SOC_LEVEL_3_LIMIT  60  // 第三格临界点
 #define SOC_LEVEL_4_LIMIT  80  // 第四格临界点
 #define SOC_LEVEL_5_LIMIT  100 // 第五格临界点
+
+#define SPEED_VALUE_MAX_LEVEL_NULL    25 //无三速控制器
+#define SPEED_VALUE_MAX_LEVEL_1    25 // 1档限速
+#define SPEED_VALUE_MAX_LEVEL_2    25 // 2档限速
+#define SPEED_VALUE_MAX_LEVEL_3    25 // 3档限速
+#define SPEED_VALUE_MAX_LEVEL_4    25 // 4档限速
 
 /* --- 滤波与消抖宏参数 (可根据实际手感微调) --- */
 #define SPEED_FILTER_ALPHA    3    // 速度滤波系数 (1-7，值越小越平滑但响应越慢，建议3)
@@ -161,7 +167,18 @@ uint16_t speed_x10;
     } else { // D6=0: 霍尔脉冲模式
         speed_x10 = (C_YXT_SPEED > 0) ? (raw_val * 10 / C_YXT_SPEED) : 0;
     }
+    
     g_yxt_data.speed = Apply_Speed_Filter(speed_x10);
+
+    if(s_yxt_core.buf[4] & 0x40){
+        g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_4 ? g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_4 : 0;
+    }else if(s_yxt_core.buf[4] & 0x03){
+        g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_3 ? g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_3 : 0;
+    }else if(s_yxt_core.buf[4] & 0x02){
+        g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_2 ? g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_2 : 0;
+    }else{
+        g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_1 ? g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_1 : 0;
+    }
 
     // 2. 电量滤波处理
     Apply_SOC_Filter(s_yxt_core.buf[9] & 0x7F);
