@@ -7,7 +7,7 @@
 #endif
 
 #ifndef R_YXT_SPEED_SET
-#define R_YXT_SPEED_SET
+#define R_YXT_SPEED_SET    9// 额外修正值，调大则显示速度变慢，调小则变快 (根据实际测试微调)
 #endif
 
 // 2. SOC 电量格划分区间 (0-100%)
@@ -25,7 +25,24 @@
 
 /* --- 滤波与消抖宏参数 (可根据实际手感微调) --- */
 #define SPEED_FILTER_ALPHA    3    // 速度滤波系数 (1-7，值越小越平滑但响应越慢，建议3)
-#define SOC_FILTER_COUNT      15   // 电量消抖帧数 (连续收到15帧相同的电量等级才跳变
+#define SOC_FILTER_COUNT      15   // 电量消抖帧数 (连续收到15帧相同的电量等级才跳变）
+
+/* g_yxt_data.soc 输出给 UI 的显示状态，不再只是 0-5 格。
+ * 0: SOC < 10%，第一格 + 油壶灯闪烁
+ * 1: 10% <= SOC < 15%，第一格 + 油壶灯常亮
+ * 2: 15% <= SOC <= 20%，第一格常亮
+ * 3: 20% < SOC <= 40%，两格常亮
+ * 4: 40% < SOC <= 60%，三格常亮
+ * 5: 60% < SOC <= 80%，四格常亮
+ * 6: SOC > 80%，五格常亮
+ */
+#define SOC_STATE_LT10_BLINK          0U
+#define SOC_STATE_10_14_OIL_ON        1U
+#define SOC_STATE_15_20_ONE_BAR       2U
+#define SOC_STATE_21_40_TWO_BAR       3U
+#define SOC_STATE_41_60_THREE_BAR     4U
+#define SOC_STATE_61_80_FOUR_BAR      5U
+#define SOC_STATE_GT80_FIVE_BAR       6U
 
 static struct {
     uint8_t  step;
@@ -62,13 +79,23 @@ static uint8_t Apply_Speed_Filter(uint16_t new_speed_x10) {
 static uint8_t Apply_SOC_Filter(uint8_t raw_soc_percent) {
     uint8_t target_lvl = 0;
 
-    // 1. 区间映射 (0-5级)
-    if (raw_soc_percent == 0) target_lvl = 0;
-    else if (raw_soc_percent <= 20)  target_lvl = 1;
-    else if (raw_soc_percent <= 40)  target_lvl = 2;
-    else if (raw_soc_percent <= 60)  target_lvl = 3;
-    else if (raw_soc_percent <= 80)  target_lvl = 4;
-    else target_lvl = 5;
+    // 1. 区间映射：按 SOC 百分比转换成 UI 显示状态
+    // 边界处理：80/60/40 归到低一档，20 和 15 归到第一格常亮，10 归到第一格+油壶常亮。
+    if (raw_soc_percent > SOC_LEVEL_4_LIMIT) {
+        target_lvl = SOC_STATE_GT80_FIVE_BAR;
+    } else if (raw_soc_percent > SOC_LEVEL_3_LIMIT) {
+        target_lvl = SOC_STATE_61_80_FOUR_BAR;
+    } else if (raw_soc_percent > SOC_LEVEL_2_LIMIT) {
+        target_lvl = SOC_STATE_41_60_THREE_BAR;
+    } else if (raw_soc_percent > SOC_LEVEL_1_LIMIT) {
+        target_lvl = SOC_STATE_21_40_TWO_BAR;
+    } else if (raw_soc_percent >= 15U) {
+        target_lvl = SOC_STATE_15_20_ONE_BAR;
+    } else if (raw_soc_percent >= 10U) {
+        target_lvl = SOC_STATE_10_14_OIL_ON;
+    } else {
+        target_lvl = SOC_STATE_LT10_BLINK;
+    }
 
     // 2. 消抖处理：只有连续多次收到新等级，才更新全局变量
     if (target_lvl != g_yxt_data.soc) {
@@ -162,11 +189,11 @@ void YXT_Decode_Task(void) {
     
 uint16_t speed_x10;
 
-    if (s_yxt_core.buf[5] & 0x40) { // D6=1: 实际速度模式
-        speed_x10 = raw_val; 
-    } else { // D6=0: 霍尔脉冲模式
-        speed_x10 = (C_YXT_SPEED > 0) ? (raw_val * 10 / C_YXT_SPEED) : 0;
-    }
+    // if (s_yxt_core.buf[5] & 0x40) { // D6=1: 实际速度模式
+    //     speed_x10 = raw_val; 
+    // } else { // D6=0: 霍尔脉冲模式
+        speed_x10 = raw_val * 10 / (C_YXT_SPEED + R_YXT_SPEED_SET - 9);
+    // }
     
     g_yxt_data.speed = Apply_Speed_Filter(speed_x10);
 

@@ -39,10 +39,28 @@
 #define HEADLIGHT_OFF_DELAY_MS      5000U
 
 #define UI_BOOT_SPEED_START      25U
-#define UI_BOOT_SOC_START        5U
+#define UI_BOOT_SOC_START        6U
 #define UI_BOOT_SPEED_STEP       3U
 #define UI_BOOT_SPEED_STEP_TICKS 3U
 #define UI_BOOT_SOC_STEP_TICKS   8U
+
+/* g_yxt_data.soc 映射后的显示状态：
+ * 0: SOC < 10%，第一格 + 油壶灯闪烁
+ * 1: 10% <= SOC < 15%，第一格 + 油壶灯常亮
+ * 2: 15% <= SOC <= 20%，第一格常亮
+ * 3: 20% < SOC <= 40%，两格常亮
+ * 4: 40% < SOC <= 60%，三格常亮
+ * 5: 60% < SOC <= 80%，四格常亮
+ * 6: SOC > 80%，五格常亮
+ */
+#define UI_SOC_LT10_BLINK          0U
+#define UI_SOC_10_14_OIL_ON        1U
+#define UI_SOC_15_20_ONE_BAR       2U
+#define UI_SOC_21_40_TWO_BAR       3U
+#define UI_SOC_41_60_THREE_BAR     4U
+#define UI_SOC_61_80_FOUR_BAR      5U
+#define UI_SOC_GT80_FIVE_BAR       6U
+#define UI_SOC_MAX_LEVEL           UI_SOC_GT80_FIVE_BAR
 
 static const uint16_t TENS_DIGIT_TABLE[] = {
     T_SEG_A | T_SEG_B | T_SEG_C | T_SEG_D | T_SEG_E | T_SEG_F,
@@ -121,7 +139,7 @@ void App_UI_Logic_Task(void) {
     uint8_t display_soc = g_yxt_data.soc;
 
     if (target_speed > 99U) target_speed = 99U;
-    if (display_soc > 5U) display_soc = 5U;
+    if (display_soc > UI_SOC_MAX_LEVEL) display_soc = UI_SOC_MAX_LEVEL;
 
     if (s_boot_display_active) {
         if (s_boot_speed_display > target_speed) {
@@ -189,30 +207,34 @@ void App_UI_Logic_Task(void) {
     static uint8_t ui_blink_cnt = 0;
     ui_blink_cnt++;
 
-    // 根据动画后的 soc 等级 (0-5) 点亮电量格
+    // 根据动画后的 SOC 显示状态点亮电量格
+    // 注意：UI_SOC_LT10_BLINK 状态下，第一格也要跟油壶灯一起闪烁，所以这里先不常亮第一格。
     switch (current_soc) {
-        case 5: 
-            icon_buffer |= BATT_BAR5; // 满电，点亮全部格
-        case 4: 
+        case UI_SOC_GT80_FIVE_BAR:
+            icon_buffer |= BATT_BAR5;
+        case UI_SOC_61_80_FOUR_BAR:
             icon_buffer |= BATT_BAR4;
-        case 3: 
+        case UI_SOC_41_60_THREE_BAR:
             icon_buffer |= BATT_BAR3;
-        case 2: 
+        case UI_SOC_21_40_TWO_BAR:
             icon_buffer |= BATT_BAR2;
-        case 1: 
-            icon_buffer |= BATT_BAR1; // 1 格电
+        case UI_SOC_15_20_ONE_BAR:
+        case UI_SOC_10_14_OIL_ON:
+            icon_buffer |= BATT_BAR1;
             break;
 
-        case 0:
-            break;
-
+        case UI_SOC_LT10_BLINK:
         default:
             break;
     }
 
-    // 开机动画结束后，低电油灯按真实 SOC 闪烁
-    if (!s_boot_display_active && (display_soc == 0U) && ((ui_blink_cnt % 20) < 10)) {
-        icon_buffer |= ICON_OIL_CAN;
+    // 开机动画结束后，再按真实 SOC 显示油壶灯/低电闪烁
+    if (!s_boot_display_active) {
+        if (display_soc == UI_SOC_10_14_OIL_ON) {
+            icon_buffer |= ICON_OIL_CAN;
+        } else if ((display_soc == UI_SOC_LT10_BLINK) && ((ui_blink_cnt % 20U) < 10U)) {
+            icon_buffer |= (BATT_BAR1 | ICON_OIL_CAN);
+        }
     }
 
     // P 档图标逻辑 (如果 g_yxt_data.is_parking 为真)
@@ -288,3 +310,4 @@ void App_Headlight_Control_Task(void) {
         }
     }
 }
+
