@@ -39,7 +39,7 @@ void Drv_SM16306_Write(uint16_t data) {
  */
 void Drv_SM16306_DisplayControl(bool enable) {
     if (enable) {
-        std_gpio_reset_pin(GPIO_SM_PORT_A, PIN_SM_OE); // OE 低电平有效 [cite: 14, 21]
+        std_gpio_reset_pin(GPIO_SM_PORT_A, PIN_SM_OE); // OE 低电平有效
     } else {
         std_gpio_set_pin(GPIO_SM_PORT_A, PIN_SM_OE);
     }

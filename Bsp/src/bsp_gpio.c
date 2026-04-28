@@ -36,7 +36,7 @@ void BSP_GPIO_Init(void)
     gpio_init.pull        = GPIO_PULLUP;       // 开启上拉防止悬空干扰 
     std_gpio_init(GPIOA, &gpio_init);
 
-        // 初始化光敏采样引脚 (PA4) 为模拟输入
+    // 初始化光敏采样引脚 (PA4) 为模拟输入
     gpio_init.pin         = GPIO_ADC_PIN;
     gpio_init.mode        = GPIO_MODE_ANALOG; // 必须设为模拟模式
     gpio_init.pull        = GPIO_NOPULL;

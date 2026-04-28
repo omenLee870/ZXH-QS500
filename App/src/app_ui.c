@@ -31,6 +31,12 @@
 #define ICON_KMH      (1U << 1)
 #define ICON_HEADLIGHT (1U << 0)
 
+#define UI_POWERON_SELFTEST_DURATION_MS 1500U
+#define UI_SELFTEST_DIGIT_MASK (T_SEG_A | T_SEG_B | T_SEG_C | T_SEG_D | T_SEG_E | T_SEG_F | T_SEG_G | \
+                                U_SEG_A | U_SEG_B | U_SEG_C | U_SEG_D | U_SEG_E | U_SEG_F | U_SEG_G)
+#define UI_SELFTEST_ICON_MASK  (ICON_OIL_CAN | ICON_KMH | ICON_HEADLIGHT | \
+                                BATT_BAR1 | BATT_BAR2 | BATT_BAR3 | BATT_BAR4 | BATT_BAR5)
+
 #define UI_SHOW_LIGHT_VOLTAGE  0
 #define UI_LIGHT_VOLTAGE_FILTER_ALPHA  16U
 
@@ -93,6 +99,8 @@ static bool s_ui_is_inited = false;
 static bool s_is_lamp_on = false; // 记录大灯当前状态
 static bool s_is_lamp_off_pending = false;
 static uint32_t s_lamp_off_start_ms = 0;
+static bool s_poweron_selftest_active = false;
+static uint32_t s_poweron_selftest_start_ms = 0;
 static bool s_boot_display_active = false;
 static uint8_t s_boot_speed_display = UI_BOOT_SPEED_START;
 static uint8_t s_boot_soc_display = UI_BOOT_SOC_START;
@@ -120,7 +128,13 @@ void App_UI_Init(void) {
         g_display_buffer[i] = 0;       // 清空显示缓存
     }
 
-    App_UI_EnterBootDisplay();
+    // 默认上电先走 1.5s 全灯自检，开机动画逻辑保留但不自动触发
+    s_poweron_selftest_active = true;
+    s_poweron_selftest_start_ms = sys_tick_1ms;
+    s_boot_display_active = false;
+    g_display_buffer[0] = UI_SELFTEST_DIGIT_MASK;
+    g_display_buffer[1] = UI_SELFTEST_DIGIT_MASK;
+    g_display_buffer[2] = UI_SELFTEST_ICON_MASK;
     s_ui_is_inited = true;             // 标记已完成初始化
 }
 
@@ -133,6 +147,16 @@ void App_UI_Logic_Task(void) {
     if (!s_ui_is_inited) {
         App_UI_Init();
         return;
+    }
+
+    if (s_poweron_selftest_active) {
+        if ((sys_tick_1ms - s_poweron_selftest_start_ms) < UI_POWERON_SELFTEST_DURATION_MS) {
+            g_display_buffer[0] = UI_SELFTEST_DIGIT_MASK;
+            g_display_buffer[1] = UI_SELFTEST_DIGIT_MASK;
+            g_display_buffer[2] = UI_SELFTEST_ICON_MASK;
+            return;
+        }
+        s_poweron_selftest_active = false;
     }
 
     uint8_t target_speed = g_yxt_data.speed;
@@ -310,4 +334,3 @@ void App_Headlight_Control_Task(void) {
         }
     }
 }
-
