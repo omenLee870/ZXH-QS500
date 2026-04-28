@@ -1,5 +1,9 @@
 #include "yxt_proto.h"
 #include "bsp_gpio.h"
+#include "error_state.h"
+
+#define YXT_COMM_TIMEOUT_MS    3000U
+#define YXT_COMM_RECOVER_VALID_FRAMES 3U
 
 // 1. 速度换算系数 (对应你代码中的 C_YXT_SPEED，用于霍尔脉冲模式)
 #ifndef C_YXT_SPEED
@@ -60,6 +64,27 @@ static struct {
 } s_yxt_core = {0};
 
 YXT_Data_t g_yxt_data = {0};
+volatile DashErrorState_t g_dash_error_state = DASH_ERR_NONE;
+static bool s_yxt_comm_monitor_inited = false;
+static uint32_t s_yxt_last_valid_ms = 0;
+static uint8_t s_yxt_recover_valid_cnt = 0;
+extern volatile uint32_t sys_tick_1ms;
+
+static void YXT_Update_Comm_State(uint32_t now_ms) {
+    if (!s_yxt_comm_monitor_inited) {
+        s_yxt_comm_monitor_inited = true;
+        s_yxt_last_valid_ms = now_ms;
+        g_yxt_data.is_online = true;
+        g_dash_error_state = DASH_ERR_NONE;
+        return;
+    }
+
+    if ((now_ms - s_yxt_last_valid_ms) > YXT_COMM_TIMEOUT_MS) {
+        g_yxt_data.is_online = false;
+        g_dash_error_state = DASH_ERR_E1_YXT_OFFLINE;
+        s_yxt_recover_valid_cnt = 0;
+    }
+}
 
 /**
  * @brief 速度一阶低通滤波算法
@@ -169,19 +194,32 @@ void YXT_Sampling_Handler(void) {
  * 适用协议：台铃 Y34B (13 字节版)
  */
 void YXT_Decode_Task(void) {
+    uint32_t now_ms = sys_tick_1ms;
+    YXT_Update_Comm_State(now_ms);
+
     // 1. 检查一帧数据是否接收完成
     if (!s_yxt_core.frame_ready) return;
     s_yxt_core.frame_ready = false; // 必须清除标志位
 
     // 2. 帧头二次验证 (防止杂波干扰)
-    if (s_yxt_core.buf[0] != 0x08) return;
+    if (s_yxt_core.buf[0] != 0x08) {
+        if (g_dash_error_state == DASH_ERR_E1_YXT_OFFLINE) {
+            s_yxt_recover_valid_cnt = 0;
+        }
+        return;
+    }
 
     // 3. 异或校验验证 (DATA0 ^ ... ^ DATA11 == DATA12)
     uint8_t check_val = 0;
     for (int i = 0; i < 12; i++) {
         check_val ^= s_yxt_core.buf[i];
     }
-    if (check_val != s_yxt_core.buf[12]) return;
+    if (check_val != s_yxt_core.buf[12]) {
+        if (g_dash_error_state == DASH_ERR_E1_YXT_OFFLINE) {
+            s_yxt_recover_valid_cnt = 0;
+        }
+        return;
+    }
 
 // 2. 速度解析逻辑
     // 判断 DATA5_D6 是否为 1 (1: 实际车速模式, 0: 霍尔脉冲模式)
@@ -214,5 +252,22 @@ uint16_t speed_x10;
     g_yxt_data.is_parking = (s_yxt_core.buf[2] >> 1) & 0x01;
 
     // 通讯在线标志
-    g_yxt_data.is_online = true;
+    s_yxt_last_valid_ms = now_ms;
+    if (g_dash_error_state == DASH_ERR_E1_YXT_OFFLINE) {
+        if (s_yxt_recover_valid_cnt < YXT_COMM_RECOVER_VALID_FRAMES) {
+            s_yxt_recover_valid_cnt++;
+        }
+
+        if (s_yxt_recover_valid_cnt >= YXT_COMM_RECOVER_VALID_FRAMES) {
+            g_yxt_data.is_online = true;
+            g_dash_error_state = DASH_ERR_NONE;
+            s_yxt_recover_valid_cnt = 0;
+        } else {
+            g_yxt_data.is_online = false;
+        }
+    } else {
+        g_yxt_data.is_online = true;
+        g_dash_error_state = DASH_ERR_NONE;
+        s_yxt_recover_valid_cnt = 0;
+    }
 }

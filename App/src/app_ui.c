@@ -3,6 +3,7 @@
 #include "drv_sm16306.h"
 #include "bsp_gpio.h"
 #include "bsp_adc.h"
+#include "error_state.h"
 
 /* --- 硬件 IO 映射 --- */
 #define T_SEG_A  (1U << 8)
@@ -36,6 +37,9 @@
                                 U_SEG_A | U_SEG_B | U_SEG_C | U_SEG_D | U_SEG_E | U_SEG_F | U_SEG_G)
 #define UI_SELFTEST_ICON_MASK  (ICON_OIL_CAN | ICON_KMH | ICON_HEADLIGHT | \
                                 BATT_BAR1 | BATT_BAR2 | BATT_BAR3 | BATT_BAR4 | BATT_BAR5)
+#define UI_ERR_E_TENS_MASK      (T_SEG_A | T_SEG_F | T_SEG_G | T_SEG_E | T_SEG_D)
+#define UI_ERR_1_UNITS_MASK     (U_SEG_B | U_SEG_C)
+#define UI_ERR_E1_MASK          (UI_ERR_E_TENS_MASK | UI_ERR_1_UNITS_MASK)
 
 #define UI_SHOW_LIGHT_VOLTAGE  0
 #define UI_LIGHT_VOLTAGE_FILTER_ALPHA  16U
@@ -157,6 +161,17 @@ void App_UI_Logic_Task(void) {
             return;
         }
         s_poweron_selftest_active = false;
+    }
+
+    switch (g_dash_error_state) {
+        case DASH_ERR_E1_YXT_OFFLINE:
+            g_display_buffer[0] = UI_ERR_E1_MASK;
+            g_display_buffer[1] = UI_ERR_E1_MASK;
+            g_display_buffer[2] = 0;
+            return;
+        case DASH_ERR_NONE:
+        default:
+            break;
     }
 
     uint8_t target_speed = g_yxt_data.speed;
