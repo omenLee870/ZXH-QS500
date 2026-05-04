@@ -95,7 +95,8 @@ static uint8_t Apply_Speed_Filter(uint16_t new_speed_x10) {
     s_yxt_core.speed_filtered_x10 = (s_yxt_core.speed_filtered_x10 * (8 - SPEED_FILTER_ALPHA) 
                                     + new_speed_x10 * SPEED_FILTER_ALPHA) >> 3;
     
-    return (uint8_t)(s_yxt_core.speed_filtered_x10 / 10);
+    // 滤波后按 0.1km/h 向上取整显示为整数 km/h
+    return (uint8_t)((s_yxt_core.speed_filtered_x10 + 9U) / 10U);
 }
 
 /**
