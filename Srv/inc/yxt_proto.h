@@ -4,9 +4,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-// 台铃 Y34B 数据结构
+// 一线通协议解码后的业务数据
 typedef struct {
-    uint8_t  speed;         // 速度 (实际车速*10)
+    uint8_t  speed;         // 速度 (km/h，已滤波并取整)
     uint8_t  gear;          // 档位: 1-低速, 2-中速, 3-高速
     uint8_t  soc;           // 电池百分比
     uint16_t current_ma;    // 电流 (单位 1A)

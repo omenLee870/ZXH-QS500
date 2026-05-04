@@ -1,4 +1,5 @@
 #include "yxt_proto.h"
+#include "sys_config.h"
 #include "bsp_gpio.h"
 #include "error_state.h"
 
@@ -13,6 +14,24 @@
 #ifndef R_YXT_SPEED_SET
 #define R_YXT_SPEED_SET    9// 额外修正值，调大则显示速度变慢，调小则变快 (根据实际测试微调)
 #endif
+
+#if (YXT_PROTOCOL_SELECT == YXT_PROTOCOL_Y34B_20221224)
+#define YXT_FRAME_DATA_BYTES      13U    // DATA0 ~ DATA12
+#define YXT_FRAME_TOTAL_BITS      (1U + (YXT_FRAME_DATA_BYTES * 8U))
+#define YXT_CHECKSUM_INDEX        12U
+#define YXT_CHECKSUM_XOR_BYTES    12U    // DATA0 ~ DATA11
+#define YXT_SPEED_MODE_BY_D6      1U     // DATA5.D6: 1=实际车速, 0=霍尔计数
+#elif (YXT_PROTOCOL_SELECT == YXT_PROTOCOL_SHARE_V11)
+#define YXT_FRAME_DATA_BYTES      12U    // DATA0 ~ DATA11
+#define YXT_FRAME_TOTAL_BITS      (1U + (YXT_FRAME_DATA_BYTES * 8U))
+#define YXT_CHECKSUM_INDEX        11U
+#define YXT_CHECKSUM_XOR_BYTES    11U    // DATA0 ~ DATA10
+#define YXT_SPEED_MODE_BY_D6      0U     // 共享 1.1 固定霍尔计数模式
+#else
+#error "Unsupported YXT protocol selection. Please check YXT_PROTOCOL_SELECT."
+#endif
+
+#define YXT_FRAME_BUFFER_BYTES    13U
 
 // 2. SOC 电量格划分区间 (0-100%)
 #define SOC_LEVEL_1_LIMIT  20  // 第一格临界点
@@ -53,7 +72,7 @@ static struct {
     uint16_t low_cnt;
     uint16_t high_cnt;
     uint16_t timeout_cnt;
-    uint8_t  buf[13];       // 严格存储 13 字节 (DATA0 - DATA12)
+    uint8_t  buf[YXT_FRAME_BUFFER_BYTES];
     bool     frame_ready;
     bool     old_level;
 
@@ -158,23 +177,25 @@ void YXT_Sampling_Handler(void) {
         if (!cur_level) { 
             /* 下降沿：Bit 高电平结束 */
             
-            // 修正：接收 105 位 (1起始位 + 104位数据)
-            if (s_yxt_core.step >= 1 && s_yxt_core.step <= 105) {
+            // 接收: 1 起始位 + N*8 数据位
+            if (s_yxt_core.step >= 1 && s_yxt_core.step <= YXT_FRAME_TOTAL_BITS) {
                 // 跳过第 1 位(起始位)，从第 2 位开始存入 DATA0
                 if (s_yxt_core.step >= 2) {
                     uint8_t byte_idx = (s_yxt_core.step - 2) / 8;
                     // 位序 MSB：bit 7 -> bit 0 (解决 8 变 4 的偏移问题)
                     uint8_t bit_idx = 7 - ((s_yxt_core.step - 2) % 8); 
-                    
-                    if (s_yxt_core.high_cnt > s_yxt_core.low_cnt) {
-                        s_yxt_core.buf[byte_idx] |= (1 << bit_idx);
-                    } else {
-                        s_yxt_core.buf[byte_idx] &= ~(1 << bit_idx);
+
+                    if (byte_idx < YXT_FRAME_DATA_BYTES) {
+                        if (s_yxt_core.high_cnt > s_yxt_core.low_cnt) {
+                            s_yxt_core.buf[byte_idx] |= (1U << bit_idx);
+                        } else {
+                            s_yxt_core.buf[byte_idx] &= (uint8_t)(~(1U << bit_idx));
+                        }
                     }
                 }
                 
-                // 收到第 105 位，标志 13 字节全收齐
-                if (s_yxt_core.step == 105) s_yxt_core.frame_ready = true;
+                // 收到最后一位，标志一帧数据收齐
+                if (s_yxt_core.step == YXT_FRAME_TOTAL_BITS) s_yxt_core.frame_ready = true;
                 s_yxt_core.step++;
             }
             s_yxt_core.low_cnt = 0;
@@ -182,7 +203,7 @@ void YXT_Sampling_Handler(void) {
             /* 上升沿：同步信号结束 */
             if (s_yxt_core.low_cnt > 200) {
                 s_yxt_core.step = 1; 
-                for(uint8_t i=0; i<13; i++) s_yxt_core.buf[i] = 0;
+                for(uint8_t i = 0; i < YXT_FRAME_BUFFER_BYTES; i++) s_yxt_core.buf[i] = 0;
             }
             s_yxt_core.high_cnt = 0;
         }
@@ -192,7 +213,7 @@ void YXT_Sampling_Handler(void) {
 
 /**
  * @brief 一线通数据解析任务 (建议 10ms - 20ms 调用一次)
- * 适用协议：台铃 Y34B (13 字节版)
+ * 支持协议：Y34B / 共享 1.1（由 YXT_PROTOCOL_SELECT 宏选择）
  */
 void YXT_Decode_Task(void) {
     uint32_t now_ms = sys_tick_1ms;
@@ -210,30 +231,32 @@ void YXT_Decode_Task(void) {
         return;
     }
 
-    // 3. 异或校验验证 (DATA0 ^ ... ^ DATA11 == DATA12)
+    // 3. 异或校验验证
     uint8_t check_val = 0;
-    for (int i = 0; i < 12; i++) {
+    for (uint8_t i = 0; i < YXT_CHECKSUM_XOR_BYTES; i++) {
         check_val ^= s_yxt_core.buf[i];
     }
-    if (check_val != s_yxt_core.buf[12]) {
+    if (check_val != s_yxt_core.buf[YXT_CHECKSUM_INDEX]) {
         if (g_dash_error_state == DASH_ERR_E1_YXT_OFFLINE) {
             s_yxt_recover_valid_cnt = 0;
         }
         return;
     }
 
-// 2. 速度解析逻辑
-    // 判断 DATA5_D6 是否为 1 (1: 实际车速模式, 0: 霍尔脉冲模式)
+    // 4. 速度解析逻辑
     uint16_t raw_val = (uint16_t)((s_yxt_core.buf[7] << 8) | s_yxt_core.buf[8]);
-    
-uint16_t speed_x10;
+    uint16_t speed_x10 = 0U;
 
-    // if (s_yxt_core.buf[5] & 0x40) { // D6=1: 实际速度模式
-    //     speed_x10 = raw_val; 
-    // } else { // D6=0: 霍尔脉冲模式
+#if (YXT_SPEED_MODE_BY_D6 == 1U)
+    if ((s_yxt_core.buf[5] & 0x40U) != 0U) {
+        speed_x10 = raw_val;
+    } else {
         speed_x10 = raw_val * 10 / (C_YXT_SPEED + R_YXT_SPEED_SET - 9);
-    // }
-    
+    }
+#else
+    speed_x10 = raw_val * 10 / (C_YXT_SPEED + R_YXT_SPEED_SET - 9);
+#endif
+
     g_yxt_data.speed = Apply_Speed_Filter(speed_x10);
 
     if(s_yxt_core.buf[4] & 0x40){
@@ -246,13 +269,15 @@ uint16_t speed_x10;
         g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_1 ? g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_1 : 0;
     }
 
-    // 2. 电量滤波处理
+    // 5. 电量滤波处理
     Apply_SOC_Filter(s_yxt_core.buf[9] & 0x7F);
 
-    // P档状态：DATA2 的 D1 位
+    // 6. 状态位解析
     g_yxt_data.is_parking = (s_yxt_core.buf[2] >> 1) & 0x01;
+    g_yxt_data.is_under_vol = (s_yxt_core.buf[3] >> 3) & 0x01;
+    g_yxt_data.is_brake = (s_yxt_core.buf[4] >> 5) & 0x01;
 
-    // 通讯在线标志
+    // 7. 通讯在线标志
     s_yxt_last_valid_ms = now_ms;
     if (g_dash_error_state == DASH_ERR_E1_YXT_OFFLINE) {
         if (s_yxt_recover_valid_cnt < YXT_COMM_RECOVER_VALID_FRAMES) {
