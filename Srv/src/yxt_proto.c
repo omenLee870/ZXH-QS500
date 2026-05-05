@@ -32,6 +32,7 @@
 #endif
 
 #define YXT_FRAME_BUFFER_BYTES    13U
+#define YXT_SPEED_DEN             (C_YXT_SPEED + R_YXT_SPEED_SET - 9U)
 
 // 2. SOC 电量格划分区间 (0-100%)
 #define SOC_LEVEL_1_LIMIT  20  // 第一格临界点
@@ -40,14 +41,17 @@
 #define SOC_LEVEL_4_LIMIT  80  // 第四格临界点
 #define SOC_LEVEL_5_LIMIT  100 // 第五格临界点
 
-#define SPEED_VALUE_MAX_LEVEL_NULL    25 //无三速控制器
-#define SPEED_VALUE_MAX_LEVEL_1    25 // 1档限速
-#define SPEED_VALUE_MAX_LEVEL_2    25 // 2档限速
-#define SPEED_VALUE_MAX_LEVEL_3    25 // 3档限速
-#define SPEED_VALUE_MAX_LEVEL_4    25 // 4档限速
+#define SPEED_NO_LIMIT 99
+#define SPEED_VALUE_MAX_LEVEL_NULL    SPEED_NO_LIMIT //无三速控制器
+#define SPEED_VALUE_MAX_LEVEL_1    SPEED_NO_LIMIT // 1档限速
+#define SPEED_VALUE_MAX_LEVEL_2    SPEED_NO_LIMIT // 2档限速
+#define SPEED_VALUE_MAX_LEVEL_3    SPEED_NO_LIMIT // 3档限速
+#define SPEED_VALUE_MAX_LEVEL_4    SPEED_NO_LIMIT // 4档限速
 
 /* --- 滤波与消抖宏参数 (可根据实际手感微调) --- */
-#define SPEED_FILTER_ALPHA    3    // 速度滤波系数 (1-7，值越小越平滑但响应越慢，建议3)
+#define SPEED_FILTER_ALPHA    5    // 速度滤波系数 (1-7，值越小越平滑但响应越慢)
+#define SPEED_ZERO_LOCK_X100  60U  // 低速归零阈值(0.60km/h)
+#define SPEED_ZERO_CONFIRM_COUNT 3U // 连续满足低速条件后强制归零
 #define SOC_FILTER_COUNT      15   // 电量消抖帧数 (连续收到15帧相同的电量等级才跳变）
 
 /* g_yxt_data.soc 输出给 UI 的显示状态，不再只是 0-5 格。
@@ -77,7 +81,8 @@ static struct {
     bool     old_level;
 
     // --- 新增滤波变量 ---
-    uint16_t speed_filtered_x10;   // 内部维持 10 倍精度的速度缓存
+    uint32_t speed_filtered_x100;  // 内部维持 100 倍精度的速度缓存
+    uint8_t  speed_zero_cnt;       // 低速归零确认计数器
     uint8_t  soc_confirm_lvl;      // 正在确认中的目标电量等级
     uint8_t  soc_confirm_cnt;      // 电量等级确认计数器
 } s_yxt_core = {0};
@@ -109,13 +114,28 @@ static void YXT_Update_Comm_State(uint32_t now_ms) {
  * @brief 速度一阶低通滤波算法
  * 核心公式：$V_{out} = \frac{V_{out} \times (8 - \alpha) + V_{new} \times \alpha}{8}$
  */
-static uint8_t Apply_Speed_Filter(uint16_t new_speed_x10) {
-    // 采用位移代替除法提高效率
-    s_yxt_core.speed_filtered_x10 = (s_yxt_core.speed_filtered_x10 * (8 - SPEED_FILTER_ALPHA) 
-                                    + new_speed_x10 * SPEED_FILTER_ALPHA) >> 3;
+static uint8_t Apply_Speed_Filter(uint32_t new_speed_x100) {
+    // 采用位移代替除法提高效率；右移前 +4 做四舍五入，减少滤波截断偏差
+    uint32_t filt_sum = s_yxt_core.speed_filtered_x100 * (8U - SPEED_FILTER_ALPHA)
+                      + new_speed_x100 * SPEED_FILTER_ALPHA;
+    s_yxt_core.speed_filtered_x100 = (filt_sum + 4U) >> 3;
+
+    // 低速归零：避免向上取整和滤波残留导致停住后显示 1km/h
+    if ((new_speed_x100 <= SPEED_ZERO_LOCK_X100) &&
+        (s_yxt_core.speed_filtered_x100 <= SPEED_ZERO_LOCK_X100)) {
+        if (s_yxt_core.speed_zero_cnt < SPEED_ZERO_CONFIRM_COUNT) {
+            s_yxt_core.speed_zero_cnt++;
+        }
+        if (s_yxt_core.speed_zero_cnt >= SPEED_ZERO_CONFIRM_COUNT) {
+            s_yxt_core.speed_filtered_x100 = 0U;
+            return 0U;
+        }
+    } else {
+        s_yxt_core.speed_zero_cnt = 0U;
+    }
     
-    // 滤波后按 0.1km/h 向上取整显示为整数 km/h
-    return (uint8_t)((s_yxt_core.speed_filtered_x10 + 9U) / 10U);
+    // 滤波后按 0.01km/h 向上取整显示为整数 km/h
+    return (uint8_t)((s_yxt_core.speed_filtered_x100 + 99U) / 100U);
 }
 
 /**
@@ -245,19 +265,21 @@ void YXT_Decode_Task(void) {
 
     // 4. 速度解析逻辑
     uint16_t raw_val = (uint16_t)((s_yxt_core.buf[7] << 8) | s_yxt_core.buf[8]);
-    uint16_t speed_x10 = 0U;
+    uint32_t speed_x100 = 0U;
 
 #if (YXT_SPEED_MODE_BY_D6 == 1U)
     if ((s_yxt_core.buf[5] & 0x40U) != 0U) {
-        speed_x10 = raw_val;
+        // 实际速度模式：raw 为 km/h*10，提升到 x100 精度
+        speed_x100 = (uint32_t)raw_val * 10U;
     } else {
-        speed_x10 = raw_val * 10 / (C_YXT_SPEED + R_YXT_SPEED_SET - 9);
+        // 霍尔计数模式：先转 x100 并在除法处四舍五入，减少前级掉精度
+        speed_x100 = ((uint32_t)raw_val * 100U + (YXT_SPEED_DEN / 2U)) / YXT_SPEED_DEN;
     }
 #else
-    speed_x10 = raw_val * 10 / (C_YXT_SPEED + R_YXT_SPEED_SET - 9);
+    speed_x100 = ((uint32_t)raw_val * 100U + (YXT_SPEED_DEN / 2U)) / YXT_SPEED_DEN;
 #endif
 
-    g_yxt_data.speed = Apply_Speed_Filter(speed_x10);
+    g_yxt_data.speed = Apply_Speed_Filter(speed_x100);
 
     if(s_yxt_core.buf[4] & 0x40){
         g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_4 ? g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_4 : 0;
