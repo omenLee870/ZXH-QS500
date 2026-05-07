@@ -28,4 +28,9 @@ void App_UI_Logic_Task(void);
  */
 void Task_DisplayUpdate(void);
 
+/**
+ * @brief 自动大灯控制任务
+ */
+void App_Headlight_Control_Task(void);
+
 #endif

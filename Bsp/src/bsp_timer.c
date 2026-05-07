@@ -1,5 +1,8 @@
 #include "bsp_timer.h"
+#include "sys_config.h"
+#if FEATURE_YXT_COMM
 #include "yxt_proto.h"
+#endif
 
 // 全局系统 Tick (单位: 1ms)
 volatile uint32_t sys_tick_1ms = 0;
@@ -53,6 +56,8 @@ void TIM1_BRK_UP_TRG_COM_IRQHandler(void)
         }
 
         // --- YXT 采样处理 ---
+#if FEATURE_YXT_COMM
         YXT_Sampling_Handler();
+#endif
     }
 }

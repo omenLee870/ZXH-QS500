@@ -1,0 +1,88 @@
+#ifndef __TARGET_QS500_H
+#define __TARGET_QS500_H
+
+/* =========================
+ * QS500 仪表产品配置模板
+ * 当前先复用默认配置，后续只改本文件即可。
+ * ========================= */
+
+#define TARGET_NAME                     "QS500"
+
+/* --- 功能开关（1=启用，0=关闭） --- */
+#define FEATURE_YXT_COMM                (1U)
+#define FEATURE_LIGHT_SENSOR_ADC        (1U)
+#define FEATURE_HEADLIGHT_CONTROL       (1U)
+
+/* --- 驱动/协议配置 --- */
+#define YXT_PROTOCOL_Y34B_20221224      (1U)
+#define YXT_PROTOCOL_SHARE_V11          (2U)
+#define YXT_PROTOCOL_SELECT             YXT_PROTOCOL_SHARE_V11
+/* 一线通通信策略 */
+#define YXT_COMM_TIMEOUT_MS             (3000U)
+#define YXT_COMM_RECOVER_VALID_FRAMES   (3U)
+/* 一线通速度换算参数 */
+#define C_YXT_SPEED                     (18U)
+#define R_YXT_SPEED_SET                 (9U)
+/* 一线通滤波/消抖参数 */
+#define SPEED_FILTER_ALPHA              (5U)
+#define SPEED_ZERO_LOCK_X100            (60U)
+#define SPEED_ZERO_CONFIRM_COUNT        (3U)
+#define SOC_FILTER_INIT_COUNT           (3U)
+#define SOC_FILTER_COUNT                (15U)
+/* SOC 分档阈值（单位 %） */
+#define SOC_LEVEL_1_LIMIT               (20U)
+#define SOC_LEVEL_2_LIMIT               (40U)
+#define SOC_LEVEL_3_LIMIT               (60U)
+#define SOC_LEVEL_4_LIMIT               (80U)
+#define SOC_LEVEL_5_LIMIT               (100U)
+
+/* --- 引脚映射配置 --- */
+/* SM16306 */
+#define GPIO_SM_PORT_A                  GPIOA
+#define GPIO_SM_PORT_B                  GPIOB
+#define PIN_SM_CLK                      GPIO_PIN_0  /* PA0 */
+#define PIN_SM_LE                       GPIO_PIN_1  /* PA1 */
+#define PIN_SM_SDI                      GPIO_PIN_0  /* PB0 */
+#define PIN_SM_OE                       GPIO_PIN_6  /* PA6 */
+
+/* 一线通采样 */
+#define GPIO_YXT_PORT                   GPIOA
+#define GPIO_YXT_PIN                    GPIO_PIN_7
+
+/* 扫描组供电控制（COM端 - PMOS控制） */
+#define GPIO_SCAN_PORT                  GPIOB
+#define GPIO_SCAN_A_PIN                 GPIO_PIN_1
+#define GPIO_SCAN_B_PIN                 GPIO_PIN_2
+#define GPIO_SCAN_C_PIN                 GPIO_PIN_3
+
+/* 大灯控制 */
+#define GPIO_HEADLIGHT_PORT             GPIOB
+#define GPIO_HEADLIGHT_PIN              GPIO_PIN_4
+
+/* ADC 光敏采样 */
+#define GPIO_ADC_PORT                   GPIOA
+#define GPIO_ADC_PIN                    GPIO_PIN_4
+#define ADC_LIGHT_CH                    ADC_CHANNEL_2
+
+/* --- 业务/APP配置 --- */
+/* UI 上电/显示策略 */
+#define UI_POWERON_SELFTEST_DURATION_MS  (1500U)
+#define UI_SHOW_LIGHT_VOLTAGE            (0U)
+#define UI_LIGHT_VOLTAGE_FILTER_ALPHA    (16U)
+/* 开机阶段是否只做SOC动画（1=只做SOC，0=速度+SOC都做动画） */
+#define UI_BOOT_SOC_ONLY                (1U)
+#define UI_BOOT_SPEED_START             (25U)
+#define UI_BOOT_SOC_START               (6U)
+#define UI_BOOT_SPEED_STEP              (3U)
+#define UI_BOOT_SPEED_STEP_TICKS        (3U)
+#define UI_BOOT_SOC_STEP_TICKS          (8U)
+#define UI_BOOT_SOC_FAST_TICKS          (2U)
+#define UI_BOOT_SOC_FAST_DELTA          (3U)
+#define UI_BOOT_SOC_FAST_STEP           (2U)
+#define UI_BOOT_SOC_HOLD_MS             (1000U)
+/* 自动大灯阈值（单位 mV） */
+#define HEADLIGHT_ON_THRESHOLD_MV       (1500U)
+#define HEADLIGHT_OFF_THRESHOLD_MV      (2100U)
+#define HEADLIGHT_OFF_DELAY_MS          (5000U)
+
+#endif

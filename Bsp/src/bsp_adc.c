@@ -1,40 +1,40 @@
 #include "bsp_adc.h"
 #include "bsp_gpio.h"
 
-/* Ğ£×¼Ïà¹Øºê¶¨Òå£¬ÒÆÖ²×ÔÔ­³§ demo */
+/* æ ¡å‡†ç›¸å…³å®å®šä¹‰ï¼Œç§»æ¤è‡ªåŸå‚ demo */
 #define CALFACT_MAX                            (31)
 #define CALFACT_MIN                            (-31)
 #define ADC_CALFACT_SYMBOL                     (ADC_CALFACT_CALFACT_5)
 #define ADC_COMPENSATION_VALUE                 (*(int32_t *)(0x1FFF03CC))    
 
-// #define TIM_ARR_VALUE             (11718)   /* ¼ÆÊıÊ±ÖÓÔ´Îª11.7KÊ±£¬¼ÆÊ±1s */  
-// #define TIM_PSC_VALUE             (12)      /* ÏµÍ³Ê±ÖÓÊÇ48M£¬·ÖÆµºóÊ±ÖÓÎª11.7K */ 
-#define TIM_PSC_VALUE            (12)   /* Î¬³Ö 2^12 (4096) ·ÖÆµ£¬¼ÆÊıÊ±ÖÓ 11.7K */
-#define TIM_ARR_VALUE            (234)  /* 234 * (1/11718) ¡Ö 20ms */
+// #define TIM_ARR_VALUE             (11718)   /* è®¡æ•°æ—¶é’Ÿæºä¸º11.7Kæ—¶ï¼Œè®¡æ—¶1s */  
+// #define TIM_PSC_VALUE             (12)      /* ç³»ç»Ÿæ—¶é’Ÿæ˜¯48Mï¼Œåˆ†é¢‘åæ—¶é’Ÿä¸º11.7K */ 
+#define TIM_PSC_VALUE            (12)   /* ç»´æŒ 2^12 (4096) åˆ†é¢‘ï¼Œè®¡æ•°æ—¶é’Ÿ 11.7K */
+#define TIM_ARR_VALUE            (234)  /* 234 * (1/11718) â‰ˆ 20ms */
 
-/* ADC²Î¿¼µçÑ¹ÎªVDDA£º3300mV¡£ÔÚÊµ¼ÊÓ¦ÓÃÖĞĞè¸ù¾İÕæÊµµÄVDDµçÑ¹ÖµÉèÖÃ¸ÃÖµ */
+/* ADCå‚è€ƒç”µå‹ä¸ºVDDAï¼š3300mVã€‚åœ¨å®é™…åº”ç”¨ä¸­éœ€æ ¹æ®çœŸå®çš„VDDç”µå‹å€¼è®¾ç½®è¯¥å€¼ */
 #define VREF_ADC_VDDA_VOLTAGE        (5000U)
 
-static uint32_t s_v_photo_filtered = 0; // È«¾Ö/¾²Ì¬±äÁ¿£¬±£´æÂË²¨ºóµÄµçÑ¹
-#define ADC_FILTER_ALPHA  8             // ÂË²¨ÏµÊı£¬ÖµÔ½´ó²¨ĞÎÔ½Æ½ÎÈ
+static uint32_t s_v_photo_filtered = 0; // å…¨å±€/é™æ€å˜é‡ï¼Œä¿å­˜æ»¤æ³¢åçš„ç”µå‹
+#define ADC_FILTER_ALPHA  8             // æ»¤æ³¢ç³»æ•°ï¼Œå€¼è¶Šå¤§æ³¢å½¢è¶Šå¹³ç¨³
 
 uint32_t bsp_adc_get_filtered_voltage(void)
 {
-    // 1. ¼ì²é EOC ±êÖ¾£¨ÓÉ TIM3 ´¥·¢×ª»»Íê³ÉºóÖÃÎ»£©
+    // 1. æ£€æŸ¥ EOC æ ‡å¿—ï¼ˆç”± TIM3 è§¦å‘è½¬æ¢å®Œæˆåç½®ä½ï¼‰
     if (std_adc_get_flag(ADC_FLAG_EOC) != 0U) {
         uint32_t raw_val = std_adc_get_conversion_value() * VREF_ADC_VDDA_VOLTAGE / ADC_CONVER_SCALE;
         std_adc_clear_flag(ADC_FLAG_EOC);
 
-        // 2. Ò»½×µÍÍ¨ÂË²¨£ºy(n) = (x(n) + (N-1)*y(n-1)) / N
+        // 2. ä¸€é˜¶ä½é€šæ»¤æ³¢ï¼šy(n) = (x(n) + (N-1)*y(n-1)) / N
         if (s_v_photo_filtered == 0) {
-            s_v_photo_filtered = raw_val; // ³õÊ¼¸³Öµ
+            s_v_photo_filtered = raw_val; // åˆå§‹èµ‹å€¼
         } else {
-            // ¹«Ê½£ºy(n) = (x(n) + (N-1)*y(n-1)) / N
+            // å…¬å¼ï¼šy(n) = (x(n) + (N-1)*y(n-1)) / N
             s_v_photo_filtered = (raw_val + (s_v_photo_filtered * (ADC_FILTER_ALPHA - 1))) / ADC_FILTER_ALPHA;
         }
     }
     
-    // EOS ±êÖ¾ÇåÀí
+    // EOS æ ‡å¿—æ¸…ç†
     if (std_adc_get_flag(ADC_FLAG_EOS) != 0U) {
         std_adc_clear_flag(ADC_FLAG_EOS);
     }
@@ -43,34 +43,34 @@ uint32_t bsp_adc_get_filtered_voltage(void)
 }
 
 /**
-* @brief  ÌáÉıADCĞ£×¼ÏµÊıµÄ¾«¶È (ÒÆÖ²×ÔÔ­³§ demo)
+* @brief  æå‡ADCæ ¡å‡†ç³»æ•°çš„ç²¾åº¦ (ç§»æ¤è‡ªåŸå‚ demo)
 */
 void BSP_ADC_Software_Calibrate(void)
 {
     int32_t get_calfact = 0;
     
-    /* Ê¹ÄÜĞ£×¼ */
+    /* ä½¿èƒ½æ ¡å‡† */
     std_adc_calibration_enable();
     
-    /* µÈ´ıĞ£×¼Íê³É */
+    /* ç­‰å¾…æ ¡å‡†å®Œæˆ */
     while(std_adc_get_flag(ADC_FLAG_EOCAL) == 0U);
     
-    /* Çå³ıADC×ª»»×´Ì¬£¬È·±£Ö®Ç°×´Ì¬²»Ó°Ïì×ª»» */
+    /* æ¸…é™¤ADCè½¬æ¢çŠ¶æ€ï¼Œç¡®ä¿ä¹‹å‰çŠ¶æ€ä¸å½±å“è½¬æ¢ */
     std_adc_clear_flag(ADC_FLAG_ALL);
     
     get_calfact = std_adc_get_calibration_factor();
     
-    /* ÅĞ¶ÏĞ£×¼ÏµÊı·ûºÅÎ» */
+    /* åˆ¤æ–­æ ¡å‡†ç³»æ•°ç¬¦å·ä½ */
     if(get_calfact & ADC_CALFACT_SYMBOL)
     {
-        /* Ğ£×¼ÏµÊıÊÇ¸ºÖµ£¬×ª»»³É32Î»ÓĞ·ûºÅ¸ºÊı£¬·½±ã¼ÆËã */
+        /* æ ¡å‡†ç³»æ•°æ˜¯è´Ÿå€¼ï¼Œè½¬æ¢æˆ32ä½æœ‰ç¬¦å·è´Ÿæ•°ï¼Œæ–¹ä¾¿è®¡ç®— */
         get_calfact = get_calfact | 0xFFFFFFE0;
     }
     
-    /* Ğ£×¼ÏµÊı¼õÈ¥ADC²¹³¥Öµ»ñÈ¡ĞÂµÄĞ£×¼ÏµÊı */
+    /* æ ¡å‡†ç³»æ•°å‡å»ADCè¡¥å¿å€¼è·å–æ–°çš„æ ¡å‡†ç³»æ•° */
     get_calfact = get_calfact - ADC_COMPENSATION_VALUE;
     
-    /* ÅĞ¶ÏĞ£×¼ÏµÊıÊÇ·ñ³¬ÏŞ */
+    /* åˆ¤æ–­æ ¡å‡†ç³»æ•°æ˜¯å¦è¶…é™ */
     if(get_calfact > CALFACT_MAX)
     {
         get_calfact = CALFACT_MAX;
@@ -83,65 +83,65 @@ void BSP_ADC_Software_Calibrate(void)
 }
 
 /**
-* @brief  ADC³õÊ¼»¯
+* @brief  ADCåˆå§‹åŒ–
 */
 void BSP_ADC_Init(void)
 {
-    /* TIM3³õÊ¼»¯ */
+    /* TIM3åˆå§‹åŒ– */
     tim3_init();
 
-    /* 1. Ê¹ÄÜ ADC Ê±ÖÓ */
+    /* 1. ä½¿èƒ½ ADC æ—¶é’Ÿ */
     std_rcc_apb2_clk_enable(RCC_PERIPH_CLK_ADC);
        
-    /* 2. ADC Ê±ÖÓÅäÖÃ (3·ÖÆµ) */
+    /* 2. ADC æ—¶é’Ÿé…ç½® (3åˆ†é¢‘) */
     std_adc_clock_config(ADC_CK_DIV3);
     
-    /* TIM3 TRGO´¥·¢£¬ÉÏÉıÑØÓĞĞ§ */
+    /* TIM3 TRGOè§¦å‘ï¼Œä¸Šå‡æ²¿æœ‰æ•ˆ */
     std_adc_trig_config(ADC_TRIG_HW_EDGE_RISING,ADC_EXTRIG_TIM3_TRGO);
     
-    /* 4. Ñ­»·¼ä¶Ï×ª»»Ä£Ê½ */
+    /* 4. å¾ªç¯é—´æ–­è½¬æ¢æ¨¡å¼ */
     std_adc_conversion_mode_config(ADC_DISCONTINUOUS_CONVER_MODE);
     
-    /* 5. ²ÉÑùÊ±¼äÅäÖÃ */
+    /* 5. é‡‡æ ·æ—¶é—´é…ç½® */
     std_adc_sampt_time_config(ADC_SAMPTIME_119CYCLES);
     
-    /* 6. Ñ¡ÔñÍ¨µÀ (PA4) */
+    /* 6. é€‰æ‹©é…ç½®é€šé“ */
     std_adc_fix_sequence_channel_enable(ADC_LIGHT_CH);
 
-    /* 7. ÅäÖÃwaitÄ£Ê½£¬±ÜÃâÊı¾İÎ´¼°Ê±¶ÁÈ¡£¬×ª»»Òç³ö */
+    /* 7. é…ç½®waitæ¨¡å¼ï¼Œé¿å…æ•°æ®æœªåŠæ—¶è¯»å–ï¼Œè½¬æ¢æº¢å‡º */
     std_adc_wait_mode_enable();
        
-    /* Ê¹ÄÜADC */
+    /* ä½¿èƒ½ADC */
     std_adc_enable();
 
-    /* µÈ´ıADCÊ¹ÄÜ×´Ì¬ÎÈ¶¨ */
+    /* ç­‰å¾…ADCä½¿èƒ½çŠ¶æ€ç¨³å®š */
     std_delayus(ADC_EN_DELAY);
 
-    /* ÌáÉıADCĞ£×¼ÏµÊı¾«¶È£¬ÏµÍ³¸´Î»ºóÖ»ĞèÖ´ĞĞÒ»´Î */
+    /* æå‡ADCæ ¡å‡†ç³»æ•°ç²¾åº¦ï¼Œç³»ç»Ÿå¤ä½ååªéœ€æ‰§è¡Œä¸€æ¬¡ */
     BSP_ADC_Software_Calibrate();
 
-    /* Ê¹ÄÜTIM3 */
+    /* ä½¿èƒ½TIM3 */
     std_tim_enable(TIM3);
 
-    /* Æô¶¯×ª»» */
+    /* å¯åŠ¨è½¬æ¢ */
     std_adc_start_conversion();
 }
 
 /**
-* @brief  ¶ÁÈ¡Ò»´Î ADC Öµ (Èí¼ş´¥·¢·½Ê½)
+* @brief  è¯»å–ä¸€æ¬¡ ADC å€¼ (è½¯ä»¶è§¦å‘æ–¹å¼)
 */
 uint16_t BSP_ADC_ReadValue(void)
 {
-    /* ÊÖ¶¯Æô¶¯×ª»» */
+    /* æ‰‹åŠ¨å¯åŠ¨è½¬æ¢ */
     std_adc_start_conversion();
     
-    /* µÈ´ı×ª»»Íê³É±êÖ¾ EOC */
+    /* ç­‰å¾…è½¬æ¢å®Œæˆæ ‡å¿— EOC */
     while(std_adc_get_flag(ADC_FLAG_EOC) == 0U);
     
-    /* »ñÈ¡×ª»»½á¹û */
+    /* è·å–è½¬æ¢ç»“æœ */
     uint16_t res = std_adc_get_conversion_value();
     
-    /* Çå³ı±êÖ¾Î» */
+    /* æ¸…é™¤æ ‡å¿—ä½ */
     std_adc_clear_flag(ADC_FLAG_EOC);
     
     return res;
@@ -149,50 +149,50 @@ uint16_t BSP_ADC_ReadValue(void)
 
 
 /**
-* @brief  tim3³õÊ¼»¯
-* @retval ÎŞ
+* @brief  tim3åˆå§‹åŒ–
+* @retval æ— 
 */
 void tim3_init(void)
 {
     std_tim_basic_init_t basic_init_struct = {0};
     
-    /* TIM3Ê±ÖÓÊ¹ÄÜ */
+    /* TIM3æ—¶é’Ÿä½¿èƒ½ */
     std_rcc_apb1_clk_enable(RCC_PERIPH_CLK_TIM3);
             
-    /* ÅäÖÃTIM3¼ÆÊıÆ÷²ÎÊı */
+    /* é…ç½®TIM3è®¡æ•°å™¨å‚æ•° */
     basic_init_struct.prescaler = TIM_PSC_VALUE;
     basic_init_struct.period = TIM_ARR_VALUE;
     basic_init_struct.clock_div = TIM_CLOCK_DTS_DIV1;
     std_tim_init(TIM3, &basic_init_struct);
 
-    /* Çå³ı¸üĞÂÊÂ¼ş±êÖ¾ */
+    /* æ¸…é™¤æ›´æ–°äº‹ä»¶æ ‡å¿— */
     std_tim_clear_flag(TIM3, TIM_FLAG_UPDATE);
     
-    /* ÅäÖÃtim3µÄTRGOĞÅºÅÔ´ */
+    /* é…ç½®tim3çš„TRGOä¿¡å·æº */
     std_tim_trigout_mode_config(TIM3, TIM_TRIG_OUT_UPDATE);
 }
 
-/*ÕâÀï²»ĞèÒªÁË½»¸øÉÏÃæµÄ´øÂË²¨µÄ¾ÍºÃÁË*/
+/*è¿™é‡Œä¸éœ€è¦äº†äº¤ç»™ä¸Šé¢çš„å¸¦æ»¤æ³¢çš„å°±å¥½äº†*/
 // uint32_t bsp_adc_get_adcvalue(void)
 // {
-// // Ö»ÓĞµ± EOC (End of Conversion) Îª 1 Ê±£¬²ÅËµÃ÷µ±Ç°×ª»»Íê³ÉÁË
+// // åªæœ‰å½“ EOC (End of Conversion) ä¸º 1 æ—¶ï¼Œæ‰è¯´æ˜å½“å‰è½¬æ¢å®Œæˆäº†
 //     if (std_adc_get_flag(ADC_FLAG_EOC) != 0U) 
 //     {
-//         /* »ñÈ¡²ÉÑùÖµ²¢×ª»»ÎªµçÑ¹Öµ */
+//         /* è·å–é‡‡æ ·å€¼å¹¶è½¬æ¢ä¸ºç”µå‹å€¼ */
 //         g_voltage = std_adc_get_conversion_value() * VREF_ADC_VDDA_VOLTAGE / ADC_CONVER_SCALE;
         
-//         /* °´ÕÕ Demo£¬¶ÁÈ¡ºóÇå³ı EOC ±êÖ¾ */
+//         /* æŒ‰ç…§ Demoï¼Œè¯»å–åæ¸…é™¤ EOC æ ‡å¿— */
 //         std_adc_clear_flag(ADC_FLAG_EOC);
 //     }
 
-//     // Ö»ÓĞµ± EOS (End of Sequence) Îª 1 Ê±£¬²ÅËµÃ÷Õû¸öĞòÁĞ½áÊøÁË
+//     // åªæœ‰å½“ EOS (End of Sequence) ä¸º 1 æ—¶ï¼Œæ‰è¯´æ˜æ•´ä¸ªåºåˆ—ç»“æŸäº†
 //     if (std_adc_get_flag(ADC_FLAG_EOS) != 0U) 
 //     {
-//         /* Çå³ı EOS ±êÖ¾ */
+//         /* æ¸…é™¤ EOS æ ‡å¿— */
 //         std_adc_clear_flag(ADC_FLAG_EOS);
 //     }    
     
-//     // ·µ»Ø×îĞÂµÄµçÑ¹Öµ£¨Èç¹ûÃ»ÓĞĞÂ×ª»»£¬Ôò·µ»ØÉÏ´Î±£´æµÄ¾ÉÖµ£©
+//     // è¿”å›æœ€æ–°çš„ç”µå‹å€¼ï¼ˆå¦‚æœæ²¡æœ‰æ–°è½¬æ¢ï¼Œåˆ™è¿”å›ä¸Šæ¬¡ä¿å­˜çš„æ—§å€¼ï¼‰
 //     return g_voltage;
 // }
 

@@ -2,11 +2,17 @@
 #define __BSP_ADC_H
 
 #include "ciu32f003_std.h"
+#include "sys_config.h"
 
-/* ¶¨Òå²ÉÑùÍ¨µÀ */
-#define LIGHT_SENSOR_ADC_CH    ADC_CHANNEL_2  // ¶ÔÓ¦ PA4
+/* äº§å“é…ç½®å®Œæ•´æ€§æ£€æŸ¥ï¼ˆç”± target_xxx.h æä¾›ï¼‰ */
+#ifndef ADC_LIGHT_CH
+#error "ADC_LIGHT_CH is not defined in target config."
+#endif
 
-/* º¯ÊıÉùÃ÷ */
+/* å…¼å®¹æ—§å®å‘½å */
+#define LIGHT_SENSOR_ADC_CH    ADC_LIGHT_CH
+
+/* å‡½æ•°å£°æ˜ */
 void BSP_ADC_Init(void);
 uint16_t BSP_ADC_ReadValue(void);
 void BSP_ADC_Software_Calibrate(void);

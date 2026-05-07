@@ -3,8 +3,13 @@
 #include "bsp_gpio.h"
 #include "error_state.h"
 
-#define YXT_COMM_TIMEOUT_MS    3000U
-#define YXT_COMM_RECOVER_VALID_FRAMES 3U
+#ifndef YXT_COMM_TIMEOUT_MS
+#define YXT_COMM_TIMEOUT_MS            (3000U)
+#endif
+
+#ifndef YXT_COMM_RECOVER_VALID_FRAMES
+#define YXT_COMM_RECOVER_VALID_FRAMES  (3U)
+#endif
 
 // 1. 速度换算系数 (对应你代码中的 C_YXT_SPEED，用于霍尔脉冲模式)
 #ifndef C_YXT_SPEED
@@ -35,11 +40,21 @@
 #define YXT_SPEED_DEN             (C_YXT_SPEED + R_YXT_SPEED_SET - 9U)
 
 // 2. SOC 电量格划分区间 (0-100%)
-#define SOC_LEVEL_1_LIMIT  20  // 第一格临界点
-#define SOC_LEVEL_2_LIMIT  40  // 第二格临界点
-#define SOC_LEVEL_3_LIMIT  60  // 第三格临界点
-#define SOC_LEVEL_4_LIMIT  80  // 第四格临界点
-#define SOC_LEVEL_5_LIMIT  100 // 第五格临界点
+#ifndef SOC_LEVEL_1_LIMIT
+#define SOC_LEVEL_1_LIMIT              (20U)   // 第一格临界点
+#endif
+#ifndef SOC_LEVEL_2_LIMIT
+#define SOC_LEVEL_2_LIMIT              (40U)   // 第二格临界点
+#endif
+#ifndef SOC_LEVEL_3_LIMIT
+#define SOC_LEVEL_3_LIMIT              (60U)   // 第三格临界点
+#endif
+#ifndef SOC_LEVEL_4_LIMIT
+#define SOC_LEVEL_4_LIMIT              (80U)   // 第四格临界点
+#endif
+#ifndef SOC_LEVEL_5_LIMIT
+#define SOC_LEVEL_5_LIMIT              (100U)  // 第五格临界点
+#endif
 
 #define SPEED_NO_LIMIT 99
 #define SPEED_VALUE_MAX_LEVEL_NULL    SPEED_NO_LIMIT //无三速控制器
@@ -49,10 +64,21 @@
 #define SPEED_VALUE_MAX_LEVEL_4    SPEED_NO_LIMIT // 4档限速
 
 /* --- 滤波与消抖宏参数 (可根据实际手感微调) --- */
-#define SPEED_FILTER_ALPHA    5    // 速度滤波系数 (1-7，值越小越平滑但响应越慢)
-#define SPEED_ZERO_LOCK_X100  60U  // 低速归零阈值(0.60km/h)
-#define SPEED_ZERO_CONFIRM_COUNT 3U // 连续满足低速条件后强制归零
-#define SOC_FILTER_COUNT      15   // 电量消抖帧数 (连续收到15帧相同的电量等级才跳变）
+#ifndef SPEED_FILTER_ALPHA
+#define SPEED_FILTER_ALPHA            (5U)    // 速度滤波系数 (1-7，值越小越平滑但响应越慢)
+#endif
+#ifndef SPEED_ZERO_LOCK_X100
+#define SPEED_ZERO_LOCK_X100          (60U)   // 低速归零阈值(0.60km/h)
+#endif
+#ifndef SPEED_ZERO_CONFIRM_COUNT
+#define SPEED_ZERO_CONFIRM_COUNT      (3U)    // 连续满足低速条件后强制归零
+#endif
+#ifndef SOC_FILTER_INIT_COUNT
+#define SOC_FILTER_INIT_COUNT         (3U)    // 上电初期SOC快速确认帧数
+#endif
+#ifndef SOC_FILTER_COUNT
+#define SOC_FILTER_COUNT              (15U)   // 电量消抖帧数 (连续收到15帧相同的电量等级才跳变）
+#endif
 
 /* g_yxt_data.soc 输出给 UI 的显示状态，不再只是 0-5 格。
  * 0: SOC < 10%，第一格 + 油壶灯闪烁
@@ -83,6 +109,7 @@ static struct {
     // --- 新增滤波变量 ---
     uint32_t speed_filtered_x100;  // 内部维持 100 倍精度的速度缓存
     uint8_t  speed_zero_cnt;       // 低速归零确认计数器
+    bool     soc_inited;           // SOC是否已完成首次有效确认
     uint8_t  soc_confirm_lvl;      // 正在确认中的目标电量等级
     uint8_t  soc_confirm_cnt;      // 电量等级确认计数器
 } s_yxt_core = {0};
@@ -162,7 +189,22 @@ static uint8_t Apply_SOC_Filter(uint8_t raw_soc_percent) {
         target_lvl = SOC_STATE_LT10_BLINK;
     }
 
-    // 2. 消抖处理：只有连续多次收到新等级，才更新全局变量
+    // 2. 上电初期：先快速确认，尽快拿到真实SOC，避免长时间显示默认值
+    if (!s_yxt_core.soc_inited) {
+        if (target_lvl == s_yxt_core.soc_confirm_lvl) {
+            if (++s_yxt_core.soc_confirm_cnt >= SOC_FILTER_INIT_COUNT) {
+                g_yxt_data.soc = target_lvl;
+                s_yxt_core.soc_inited = true;
+                s_yxt_core.soc_confirm_cnt = 0;
+            }
+        } else {
+            s_yxt_core.soc_confirm_lvl = target_lvl;
+            s_yxt_core.soc_confirm_cnt = 1U;
+        }
+        return g_yxt_data.soc;
+    }
+
+    // 3. 常态消抖：只有连续多次收到新等级，才更新全局变量
     if (target_lvl != g_yxt_data.soc) {
         if (target_lvl == s_yxt_core.soc_confirm_lvl) {
             if (++s_yxt_core.soc_confirm_cnt >= SOC_FILTER_COUNT) {

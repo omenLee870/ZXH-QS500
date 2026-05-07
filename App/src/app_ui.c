@@ -32,7 +32,9 @@
 #define ICON_KMH      (1U << 1)
 #define ICON_HEADLIGHT (1U << 0)
 
+#ifndef UI_POWERON_SELFTEST_DURATION_MS
 #define UI_POWERON_SELFTEST_DURATION_MS 1500U
+#endif
 #define UI_SELFTEST_DIGIT_MASK (T_SEG_A | T_SEG_B | T_SEG_C | T_SEG_D | T_SEG_E | T_SEG_F | T_SEG_G | \
                                 U_SEG_A | U_SEG_B | U_SEG_C | U_SEG_D | U_SEG_E | U_SEG_F | U_SEG_G)
 #define UI_SELFTEST_ICON_MASK  (ICON_OIL_CAN | ICON_KMH | ICON_HEADLIGHT | \
@@ -41,18 +43,54 @@
 #define UI_ERR_1_UNITS_MASK     (U_SEG_B | U_SEG_C)
 #define UI_ERR_E1_MASK          (UI_ERR_E_TENS_MASK | UI_ERR_1_UNITS_MASK)
 
-#define UI_SHOW_LIGHT_VOLTAGE  0
+#ifndef UI_SHOW_LIGHT_VOLTAGE
+#define UI_SHOW_LIGHT_VOLTAGE  0U
+#endif
+#ifndef UI_LIGHT_VOLTAGE_FILTER_ALPHA
 #define UI_LIGHT_VOLTAGE_FILTER_ALPHA  16U
+#endif
 
+#ifndef HEADLIGHT_ON_THRESHOLD_MV
 #define HEADLIGHT_ON_THRESHOLD_MV   1500U
+#endif
+#ifndef HEADLIGHT_OFF_THRESHOLD_MV
 #define HEADLIGHT_OFF_THRESHOLD_MV  2100U
+#endif
+#ifndef HEADLIGHT_OFF_DELAY_MS
 #define HEADLIGHT_OFF_DELAY_MS      5000U
+#endif
 
+#ifndef UI_BOOT_SPEED_START
 #define UI_BOOT_SPEED_START      25U
+#endif
+#ifndef UI_BOOT_SOC_START
 #define UI_BOOT_SOC_START        6U
+#endif
+#ifndef UI_BOOT_SPEED_STEP
 #define UI_BOOT_SPEED_STEP       3U
+#endif
+#ifndef UI_BOOT_SPEED_STEP_TICKS
 #define UI_BOOT_SPEED_STEP_TICKS 3U
+#endif
+#ifndef UI_BOOT_SOC_STEP_TICKS
 #define UI_BOOT_SOC_STEP_TICKS   8U
+#endif
+#ifndef UI_BOOT_SOC_FAST_TICKS
+#define UI_BOOT_SOC_FAST_TICKS   2U
+#endif
+#ifndef UI_BOOT_SOC_FAST_DELTA
+#define UI_BOOT_SOC_FAST_DELTA   3U
+#endif
+#ifndef UI_BOOT_SOC_FAST_STEP
+#define UI_BOOT_SOC_FAST_STEP    2U
+#endif
+#ifndef UI_BOOT_SOC_HOLD_MS
+#define UI_BOOT_SOC_HOLD_MS      1000U
+#endif
+
+#ifndef UI_BOOT_SOC_ONLY
+#define UI_BOOT_SOC_ONLY         1U
+#endif
 
 /* g_yxt_data.soc 映射后的显示状态：
  * 0: SOC < 10%，第一格 + 油壶灯闪烁
@@ -108,15 +146,20 @@ static uint32_t s_poweron_selftest_start_ms = 0;
 static bool s_boot_display_active = false;
 static uint8_t s_boot_speed_display = UI_BOOT_SPEED_START;
 static uint8_t s_boot_soc_display = UI_BOOT_SOC_START;
+#if !UI_BOOT_SOC_ONLY
 static uint8_t s_boot_speed_tick = 0;
+#endif
 static uint8_t s_boot_soc_tick = 0;
+static uint32_t s_boot_soc_hold_start_ms = 0;
 extern volatile uint32_t sys_tick_1ms;
 
 void App_UI_EnterBootDisplay(void) {
     s_boot_display_active = true;
     s_boot_speed_display = UI_BOOT_SPEED_START;
     s_boot_soc_display = UI_BOOT_SOC_START;
+#if !UI_BOOT_SOC_ONLY
     s_boot_speed_tick = 0;
+#endif
     s_boot_soc_tick = 0;
 }
 
@@ -161,6 +204,16 @@ void App_UI_Logic_Task(void) {
             return;
         }
         s_poweron_selftest_active = false;
+
+        // 自检结束后：先满电显示，再平滑回落到真实电量
+        s_boot_display_active = true;
+        s_boot_soc_display = UI_SOC_MAX_LEVEL;
+        s_boot_soc_tick = 0;
+        s_boot_speed_display = 0U;
+#if !UI_BOOT_SOC_ONLY
+        s_boot_speed_tick = 0U;
+#endif
+        s_boot_soc_hold_start_ms = sys_tick_1ms;
     }
 
     switch (g_dash_error_state) {
@@ -181,6 +234,9 @@ void App_UI_Logic_Task(void) {
     if (display_soc > UI_SOC_MAX_LEVEL) display_soc = UI_SOC_MAX_LEVEL;
 
     if (s_boot_display_active) {
+#if UI_BOOT_SOC_ONLY
+        s_boot_speed_display = target_speed;
+#else
         if (s_boot_speed_display > target_speed) {
             s_boot_speed_tick++;
             if (s_boot_speed_tick >= UI_BOOT_SPEED_STEP_TICKS) {
@@ -192,11 +248,24 @@ void App_UI_Logic_Task(void) {
             s_boot_speed_display = target_speed;
             s_boot_speed_tick = 0;
         }
+#endif
 
-        if (s_boot_soc_display > display_soc) {
+        if ((sys_tick_1ms - s_boot_soc_hold_start_ms) < UI_BOOT_SOC_HOLD_MS) {
+            s_boot_soc_display = UI_SOC_MAX_LEVEL;
+            s_boot_soc_tick = 0U;
+        } else if (s_boot_soc_display > display_soc) {
             s_boot_soc_tick++;
-            if (s_boot_soc_tick >= UI_BOOT_SOC_STEP_TICKS) {
-                s_boot_soc_display--;
+            uint8_t soc_delta = s_boot_soc_display - display_soc;
+            uint8_t soc_step = 1U;
+            uint8_t soc_step_ticks = UI_BOOT_SOC_STEP_TICKS;
+
+            if (soc_delta >= UI_BOOT_SOC_FAST_DELTA) {
+                soc_step = UI_BOOT_SOC_FAST_STEP;
+                soc_step_ticks = UI_BOOT_SOC_FAST_TICKS;
+            }
+
+            if (s_boot_soc_tick >= soc_step_ticks) {
+                s_boot_soc_display -= (soc_delta > soc_step) ? soc_step : soc_delta;
                 s_boot_soc_tick = 0;
             }
         } else {
@@ -297,20 +366,20 @@ void Task_DisplayUpdate(void) {
     // 关键防御：如果显示系统未就绪，强制消隐并退出
     if (!s_ui_is_inited) {
         App_UI_Init();
-        std_gpio_set_pin(GPIOB, GPIO_SCAN_A_PIN | GPIO_SCAN_B_PIN | GPIO_SCAN_C_PIN);
+        std_gpio_set_pin(GPIO_SCAN_PORT, GPIO_SCAN_A_PIN | GPIO_SCAN_B_PIN | GPIO_SCAN_C_PIN);
         return;
     }
 
     static uint8_t idx = 0;
     // 1. 消隐 
-    std_gpio_set_pin(GPIOB, GPIO_SCAN_A_PIN | GPIO_SCAN_B_PIN | GPIO_SCAN_C_PIN);
+    std_gpio_set_pin(GPIO_SCAN_PORT, GPIO_SCAN_A_PIN | GPIO_SCAN_B_PIN | GPIO_SCAN_C_PIN);
     // 2. 数据下发 [cite: 1]
     Drv_SM16306_Write(g_display_buffer[idx]);
-    // 3. 选通对应 COM 组 (PB1-PB3) [cite: 4]
+    // 3. 选通对应 COM 组
     switch(idx) {
-        case 0: std_gpio_reset_pin(GPIOB, GPIO_SCAN_A_PIN); break;
-        case 1: std_gpio_reset_pin(GPIOB, GPIO_SCAN_B_PIN); break;
-        case 2: std_gpio_reset_pin(GPIOB, GPIO_SCAN_C_PIN); break;
+        case 0: std_gpio_reset_pin(GPIO_SCAN_PORT, GPIO_SCAN_A_PIN); break;
+        case 1: std_gpio_reset_pin(GPIO_SCAN_PORT, GPIO_SCAN_B_PIN); break;
+        case 2: std_gpio_reset_pin(GPIO_SCAN_PORT, GPIO_SCAN_C_PIN); break;
     }
     if (++idx >= NUM_SCAN_GROUPS) idx = 0;
 }
@@ -320,6 +389,15 @@ void Task_DisplayUpdate(void) {
  * @note 建议调度周期：50ms - 100ms
  */
 void App_Headlight_Control_Task(void) {
+#if !(FEATURE_HEADLIGHT_CONTROL && FEATURE_LIGHT_SENSOR_ADC)
+    if (s_is_lamp_on) {
+        std_gpio_reset_pin(GPIO_HEADLIGHT_PORT, GPIO_HEADLIGHT_PIN);
+        s_is_lamp_on = false;
+        s_is_lamp_off_pending = false;
+        g_display_buffer[2] &= (uint16_t)(~ICON_HEADLIGHT);
+    }
+    return;
+#else
     uint32_t v_light = bsp_adc_get_filtered_voltage(); // 获取滤波后的电压 (mV)
     uint32_t current_time = sys_tick_1ms;
 
@@ -348,4 +426,5 @@ void App_Headlight_Control_Task(void) {
             s_is_lamp_off_pending = false;
         }
     }
+#endif
 }

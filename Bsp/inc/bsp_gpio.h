@@ -4,34 +4,58 @@
 #include "ciu32f003_std.h"
 #include "sys_config.h"
 
-/* --- 引脚配置 --- */
-/* --- SM16306 引脚定义 --- */
-#define GPIO_SM_PORT_A      GPIOA
-#define GPIO_SM_PORT_B      GPIOB
-
-#define PIN_SM_CLK          GPIO_PIN_0  // PA0
-#define PIN_SM_LE           GPIO_PIN_1  // PA1
-#define PIN_SM_SDI          GPIO_PIN_0  // PB0
-#define PIN_SM_OE           GPIO_PIN_6  // PA6
-
-// --- 一线通(YXT)采样引脚定义 ---
-#define GPIO_YXT_PORT       GPIOA
-#define GPIO_YXT_PIN        GPIO_PIN_7
-
-// --- 扫描组供电控制 (COM端 - PMOS控制) ---
-#define GPIO_SCAN_PORT      GPIOB
-#define GPIO_SCAN_A_PIN     GPIO_PIN_1
-#define GPIO_SCAN_B_PIN     GPIO_PIN_2
-#define GPIO_SCAN_C_PIN     GPIO_PIN_3
-
-// --- 大灯控制引脚 ---
-#define GPIO_HEADLIGHT_PORT GPIOB
-#define GPIO_HEADLIGHT_PIN  GPIO_PIN_4  // DD-MCU
-
-// --- adc检测引脚 ---
-#define GPIO_ADC_PORT        GPIOA
-#define GPIO_ADC_PIN         GPIO_PIN_4   // 光敏电阻采样
-#define ADC_LIGHT_CH         ADC_CHANNEL_2
+/* 产品配置完整性检查（由 target_xxx.h 提供） */
+#ifndef GPIO_SM_PORT_A
+#error "GPIO_SM_PORT_A is not defined in target config."
+#endif
+#ifndef GPIO_SM_PORT_B
+#error "GPIO_SM_PORT_B is not defined in target config."
+#endif
+#ifndef PIN_SM_CLK
+#error "PIN_SM_CLK is not defined in target config."
+#endif
+#ifndef PIN_SM_LE
+#error "PIN_SM_LE is not defined in target config."
+#endif
+#ifndef PIN_SM_SDI
+#error "PIN_SM_SDI is not defined in target config."
+#endif
+#ifndef PIN_SM_OE
+#error "PIN_SM_OE is not defined in target config."
+#endif
+#ifndef GPIO_YXT_PORT
+#error "GPIO_YXT_PORT is not defined in target config."
+#endif
+#ifndef GPIO_YXT_PIN
+#error "GPIO_YXT_PIN is not defined in target config."
+#endif
+#ifndef GPIO_SCAN_PORT
+#error "GPIO_SCAN_PORT is not defined in target config."
+#endif
+#ifndef GPIO_SCAN_A_PIN
+#error "GPIO_SCAN_A_PIN is not defined in target config."
+#endif
+#ifndef GPIO_SCAN_B_PIN
+#error "GPIO_SCAN_B_PIN is not defined in target config."
+#endif
+#ifndef GPIO_SCAN_C_PIN
+#error "GPIO_SCAN_C_PIN is not defined in target config."
+#endif
+#ifndef GPIO_HEADLIGHT_PORT
+#error "GPIO_HEADLIGHT_PORT is not defined in target config."
+#endif
+#ifndef GPIO_HEADLIGHT_PIN
+#error "GPIO_HEADLIGHT_PIN is not defined in target config."
+#endif
+#ifndef GPIO_ADC_PORT
+#error "GPIO_ADC_PORT is not defined in target config."
+#endif
+#ifndef GPIO_ADC_PIN
+#error "GPIO_ADC_PIN is not defined in target config."
+#endif
+#ifndef ADC_LIGHT_CH
+#error "ADC_LIGHT_CH is not defined in target config."
+#endif
 
 /* 函数声明 */
 void BSP_GPIO_Init(void);
