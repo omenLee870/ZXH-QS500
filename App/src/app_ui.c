@@ -409,8 +409,16 @@ void Task_DisplayUpdate(void) {
         default: scan_sel = QS500_SCAN_SEL_DC; break;
     }
 
-    /* U7 数据中覆盖 DA/DB/DC 组选通信号 */
-    uint16_t u7_data = (uint16_t)((g_display_buffer[2] & (uint16_t)(~QS500_SCAN_SEL_MASK)) | scan_sel);
+    /* U7 基础数据（不含 DA/DB/DC 组选通信号） */
+    uint16_t u7_base = (uint16_t)(g_display_buffer[2] & (uint16_t)(~QS500_SCAN_SEL_MASK));
+
+#if FEATURE_QS500_SCAN_BLANKING
+    /* 先发送全组关闭帧，消除切组残影 */
+    Drv_SM16306_WriteChain3(g_display_buffer[0], g_display_buffer[1], u7_base);
+#endif
+
+    /* 再发送目标组选通帧 */
+    uint16_t u7_data = (uint16_t)(u7_base | scan_sel);
     Drv_SM16306_WriteChain3(g_display_buffer[0], g_display_buffer[1], u7_data);
 
     if (++idx >= NUM_SCAN_GROUPS) idx = 0;

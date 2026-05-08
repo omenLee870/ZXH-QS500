@@ -68,7 +68,9 @@
 #define QS500_SCAN_SEL_DC               (1U << 15)
 #define QS500_SCAN_SEL_MASK             (QS500_SCAN_SEL_DA | QS500_SCAN_SEL_DB | QS500_SCAN_SEL_DC)
 /* 16306 级联顺序（0: U7->U2->U4，1: U4->U2->U7） */
-#define QS500_SM_CHAIN_ORDER            (0U)
+#define QS500_SM_CHAIN_ORDER            (1U)
+/* 扫描消影：每次切组前先发送“全组关闭”帧 */
+#define FEATURE_QS500_SCAN_BLANKING     (1U)
 
 /* 一线通采样（已确认：MCU-YXT -> PB5） */
 #define GPIO_YXT_PORT                   GPIOB
