@@ -91,17 +91,22 @@
 #ifndef GPIO_YXT_PIN
 #error "GPIO_YXT_PIN is required in target config."
 #endif
-#ifndef GPIO_SCAN_PORT
-#error "GPIO_SCAN_PORT is required in target config."
+#ifndef FEATURE_GPIO_SCAN
+#define FEATURE_GPIO_SCAN (1U)
 #endif
-#ifndef GPIO_SCAN_A_PIN
-#error "GPIO_SCAN_A_PIN is required in target config."
-#endif
-#ifndef GPIO_SCAN_B_PIN
-#error "GPIO_SCAN_B_PIN is required in target config."
-#endif
-#ifndef GPIO_SCAN_C_PIN
-#error "GPIO_SCAN_C_PIN is required in target config."
+#if FEATURE_GPIO_SCAN
+    #ifndef GPIO_SCAN_PORT
+    #error "GPIO_SCAN_PORT is required in target config when FEATURE_GPIO_SCAN=1."
+    #endif
+    #ifndef GPIO_SCAN_A_PIN
+    #error "GPIO_SCAN_A_PIN is required in target config when FEATURE_GPIO_SCAN=1."
+    #endif
+    #ifndef GPIO_SCAN_B_PIN
+    #error "GPIO_SCAN_B_PIN is required in target config when FEATURE_GPIO_SCAN=1."
+    #endif
+    #ifndef GPIO_SCAN_C_PIN
+    #error "GPIO_SCAN_C_PIN is required in target config when FEATURE_GPIO_SCAN=1."
+    #endif
 #endif
 #ifndef GPIO_HEADLIGHT_PORT
 #error "GPIO_HEADLIGHT_PORT is required in target config."

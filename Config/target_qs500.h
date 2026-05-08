@@ -2,16 +2,18 @@
 #define __TARGET_QS500_H
 
 /* =========================
- * QS500 仪表产品配置模板
- * 当前先复用默认配置，后续只改本文件即可。
+ * QS500 仪表产品配置（第一阶段：配置层起板）
+ * 来源：QS500 网表 + 原理图 V1.0
+ * 说明：已确认映射先落地；未确认项先占位并关闭相关功能。
  * ========================= */
 
 #define TARGET_NAME                     "QS500"
 
 /* --- 功能开关（1=启用，0=关闭） --- */
 #define FEATURE_YXT_COMM                (1U)
-#define FEATURE_LIGHT_SENSOR_ADC        (1U)
-#define FEATURE_HEADLIGHT_CONTROL       (1U)
+/* QS500 光敏/自动大灯链路待实板确认，第一阶段先关闭 */
+#define FEATURE_LIGHT_SENSOR_ADC        (0U)
+#define FEATURE_HEADLIGHT_CONTROL       (0U)
 
 /* --- 驱动/协议配置 --- */
 #define YXT_PROTOCOL_Y34B_20221224      (1U)
@@ -37,29 +39,55 @@
 #define SOC_LEVEL_5_LIMIT               (100U)
 
 /* --- 引脚映射配置 --- */
-/* SM16306 */
-#define GPIO_SM_PORT_A                  GPIOA
-#define GPIO_SM_PORT_B                  GPIOB
-#define PIN_SM_CLK                      GPIO_PIN_0  /* PA0 */
-#define PIN_SM_LE                       GPIO_PIN_1  /* PA1 */
-#define PIN_SM_SDI                      GPIO_PIN_0  /* PB0 */
-#define PIN_SM_OE                       GPIO_PIN_6  /* PA6 */
+/* SM16306（已确认）
+ * SDI -> PA5
+ * CLK -> PB7
+ * LE  -> PC1
+ * OE  -> 低有效，且与 NRST/PC0 通过 R44 复用
+ */
+#define GPIO_SM_PORT_A                  GPIOB
+#define GPIO_SM_PORT_B                  GPIOA
+#define PIN_SM_CLK                      GPIO_PIN_7  /* PB7 */
+#define PIN_SM_LE                       GPIO_PIN_1  /* PC1: 由 GPIO_SM_LE_PORT 指定端口 */
+#define PIN_SM_SDI                      GPIO_PIN_5  /* PA5 */
+#define PIN_SM_OE                       GPIO_PIN_0  /* PC0/NRST 复用位 */
 
-/* 一线通采样 */
-#define GPIO_YXT_PORT                   GPIOA
-#define GPIO_YXT_PIN                    GPIO_PIN_7
+#define GPIO_SM_CLK_PORT                GPIOB
+#define GPIO_SM_LE_PORT                 GPIOC
+#define GPIO_SM_SDI_PORT                GPIOA
+#define GPIO_SM_OE_PORT                 GPIOC
+/* 说明：
+ * 1) SM16306 数据手册确认：OE 低电平使能输出，高电平关闭输出。
+ * 2) 本板 OE 与 PC0/NRST 通过 R44 复用；要实现软件控制 OE，需要芯片配置为 PC0=GPIO 模式。
+ */
+#define FEATURE_SM_OE_GPIO              (1U)
+/* QS500 通过 U7 的 OUT3-13/14/15 控制 DA/DB/DC 组选通 */
+#define FEATURE_QS500_SM_SCAN           (1U)
+#define QS500_SCAN_SEL_DA               (1U << 13)
+#define QS500_SCAN_SEL_DB               (1U << 14)
+#define QS500_SCAN_SEL_DC               (1U << 15)
+#define QS500_SCAN_SEL_MASK             (QS500_SCAN_SEL_DA | QS500_SCAN_SEL_DB | QS500_SCAN_SEL_DC)
+/* 16306 级联顺序（0: U7->U2->U4，1: U4->U2->U7） */
+#define QS500_SM_CHAIN_ORDER            (0U)
 
-/* 扫描组供电控制（COM端 - PMOS控制） */
-#define GPIO_SCAN_PORT                  GPIOB
-#define GPIO_SCAN_A_PIN                 GPIO_PIN_1
-#define GPIO_SCAN_B_PIN                 GPIO_PIN_2
-#define GPIO_SCAN_C_PIN                 GPIO_PIN_3
+/* 一线通采样（已确认：MCU-YXT -> PB5） */
+#define GPIO_YXT_PORT                   GPIOB
+#define GPIO_YXT_PIN                    GPIO_PIN_5
 
-/* 大灯控制 */
-#define GPIO_HEADLIGHT_PORT             GPIOB
-#define GPIO_HEADLIGHT_PIN              GPIO_PIN_4
+/* 扫描组供电控制（待第二阶段驱动适配）
+ * QS500 扫描路径与 TLGX 不同，第一阶段先关闭 GPIO 扫描控制。
+ */
+#define FEATURE_GPIO_SCAN               (0U)
+#define GPIO_SCAN_PORT                  GPIOA
+#define GPIO_SCAN_A_PIN                 GPIO_PIN_0
+#define GPIO_SCAN_B_PIN                 GPIO_PIN_1
+#define GPIO_SCAN_C_PIN                 GPIO_PIN_2
 
-/* ADC 光敏采样 */
+/* 大灯控制（待确认，当前功能已关闭） */
+#define GPIO_HEADLIGHT_PORT             GPIOA
+#define GPIO_HEADLIGHT_PIN              GPIO_PIN_0
+
+/* ADC 光敏采样（待确认，当前功能已关闭） */
 #define GPIO_ADC_PORT                   GPIOA
 #define GPIO_ADC_PIN                    GPIO_PIN_4
 #define ADC_LIGHT_CH                    ADC_CHANNEL_2

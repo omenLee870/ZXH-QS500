@@ -11,6 +11,14 @@
 void Drv_SM16306_Write(uint16_t data);
 
 /**
+ * @brief 级联写入 3 颗 SM16306（QS500 使用）
+ * @param data_u4 写入 U4 的 16bit 数据
+ * @param data_u2 写入 U2 的 16bit 数据
+ * @param data_u7 写入 U7 的 16bit 数据
+ */
+void Drv_SM16306_WriteChain3(uint16_t data_u4, uint16_t data_u2, uint16_t data_u7);
+
+/**
  * @brief 控制 SM16306 输出总开关
  * @param enable true: 开启显示(OE拉低), false: 关闭显示(OE拉高)
  */

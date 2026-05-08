@@ -58,6 +58,7 @@
 #define GPIO_YXT_PIN                    GPIO_PIN_7
 
 /* 扫描组供电控制（COM端 - PMOS控制） */
+#define FEATURE_GPIO_SCAN               (1U)
 #define GPIO_SCAN_PORT                  GPIOB
 #define GPIO_SCAN_A_PIN                 GPIO_PIN_1
 #define GPIO_SCAN_B_PIN                 GPIO_PIN_2

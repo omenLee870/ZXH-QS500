@@ -167,7 +167,12 @@ void App_UI_Init(void) {
     if (s_ui_is_inited) return; // 避免重复初始化
 
     /* 1. 硬件驱动层配置 */
+
+#if defined(PROJECT_TARGET_QS500)
+    Drv_SM16306_WriteChain3(0x0000U, 0x0000U, 0x0000U); // 级联三片统一清零
+#else
     Drv_SM16306_Write(0x0000);         // 初始清零
+#endif
     Drv_SM16306_DisplayControl(true);  // 开启显示控制
 
     /* 2. 应用业务层配置 */
@@ -179,9 +184,16 @@ void App_UI_Init(void) {
     s_poweron_selftest_active = true;
     s_poweron_selftest_start_ms = sys_tick_1ms;
     s_boot_display_active = false;
+#if defined(PROJECT_TARGET_QS500)
+    /* QS500 起板阶段：自检先全亮，便于快速确认灯板链路 */
+    g_display_buffer[0] = 0xFFFFU;
+    g_display_buffer[1] = 0xFFFFU;
+    g_display_buffer[2] = 0xFFFFU;
+#else
     g_display_buffer[0] = UI_SELFTEST_DIGIT_MASK;
     g_display_buffer[1] = UI_SELFTEST_DIGIT_MASK;
     g_display_buffer[2] = UI_SELFTEST_ICON_MASK;
+#endif
     s_ui_is_inited = true;             // 标记已完成初始化
 }
 
@@ -198,9 +210,15 @@ void App_UI_Logic_Task(void) {
 
     if (s_poweron_selftest_active) {
         if ((sys_tick_1ms - s_poweron_selftest_start_ms) < UI_POWERON_SELFTEST_DURATION_MS) {
+#if defined(PROJECT_TARGET_QS500)
+            g_display_buffer[0] = 0xFFFFU;
+            g_display_buffer[1] = 0xFFFFU;
+            g_display_buffer[2] = 0xFFFFU;
+#else
             g_display_buffer[0] = UI_SELFTEST_DIGIT_MASK;
             g_display_buffer[1] = UI_SELFTEST_DIGIT_MASK;
             g_display_buffer[2] = UI_SELFTEST_ICON_MASK;
+#endif
             return;
         }
         s_poweron_selftest_active = false;
@@ -359,10 +377,13 @@ void Task_DisplayUpdate(void) {
     // 关键防御：如果显示系统未就绪，强制消隐并退出
     if (!s_ui_is_inited) {
         App_UI_Init();
+#if FEATURE_GPIO_SCAN
         std_gpio_set_pin(GPIO_SCAN_PORT, GPIO_SCAN_A_PIN | GPIO_SCAN_B_PIN | GPIO_SCAN_C_PIN);
+#endif
         return;
     }
 
+#if FEATURE_GPIO_SCAN
     static uint8_t idx = 0;
     // 1. 消隐 
     std_gpio_set_pin(GPIO_SCAN_PORT, GPIO_SCAN_A_PIN | GPIO_SCAN_B_PIN | GPIO_SCAN_C_PIN);
@@ -375,6 +396,28 @@ void Task_DisplayUpdate(void) {
         case 2: std_gpio_reset_pin(GPIO_SCAN_PORT, GPIO_SCAN_C_PIN); break;
     }
     if (++idx >= NUM_SCAN_GROUPS) idx = 0;
+#else
+#if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_SM_SCAN
+    /* 非扫描模式（QS500 起步阶段）:
+     * 不操作 GPIO 扫描口，改为通过 U7 的 OUT3-13/14/15 进行组选通。
+     */
+    static uint8_t idx = 0;
+    uint16_t scan_sel;
+    switch (idx) {
+        case 0: scan_sel = QS500_SCAN_SEL_DA; break;
+        case 1: scan_sel = QS500_SCAN_SEL_DB; break;
+        default: scan_sel = QS500_SCAN_SEL_DC; break;
+    }
+
+    /* U7 数据中覆盖 DA/DB/DC 组选通信号 */
+    uint16_t u7_data = (uint16_t)((g_display_buffer[2] & (uint16_t)(~QS500_SCAN_SEL_MASK)) | scan_sel);
+    Drv_SM16306_WriteChain3(g_display_buffer[0], g_display_buffer[1], u7_data);
+
+    if (++idx >= NUM_SCAN_GROUPS) idx = 0;
+#else
+    Drv_SM16306_Write(g_display_buffer[0]);
+#endif
+#endif
 }
 
 /**

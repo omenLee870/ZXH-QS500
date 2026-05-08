@@ -23,6 +23,30 @@
 #ifndef PIN_SM_OE
 #error "PIN_SM_OE is not defined in target config."
 #endif
+
+/* 可选：将 SM16306 的各引脚独立到不同端口（未定义时回退到旧方案） */
+#ifndef GPIO_SM_CLK_PORT
+#define GPIO_SM_CLK_PORT GPIO_SM_PORT_A
+#endif
+#ifndef GPIO_SM_LE_PORT
+#define GPIO_SM_LE_PORT  GPIO_SM_PORT_A
+#endif
+#ifndef GPIO_SM_SDI_PORT
+#define GPIO_SM_SDI_PORT GPIO_SM_PORT_B
+#endif
+#ifndef GPIO_SM_OE_PORT
+#define GPIO_SM_OE_PORT  GPIO_SM_PORT_A
+#endif
+
+/* 可选：部分板型 OE 非 MCU 直控，可关闭 GPIO 控制 */
+#ifndef FEATURE_SM_OE_GPIO
+#define FEATURE_SM_OE_GPIO (1U)
+#endif
+
+/* 可选：是否启用 GPIO 扫描组选通（TLGX=1，QS500 初期可设为0） */
+#ifndef FEATURE_GPIO_SCAN
+#define FEATURE_GPIO_SCAN (1U)
+#endif
 #ifndef GPIO_YXT_PORT
 #error "GPIO_YXT_PORT is not defined in target config."
 #endif
