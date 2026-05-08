@@ -89,8 +89,8 @@
 #define UI_BOOT_SOC_FAST_STEP          (2U)
 #define UI_BOOT_SOC_HOLD_MS            (1000U)
 /* 自动大灯阈值（单位 mV） */
-#define HEADLIGHT_ON_THRESHOLD_MV      (1500U)
-#define HEADLIGHT_OFF_THRESHOLD_MV     (2100U)
+#define HEADLIGHT_ON_THRESHOLD_MV      (1400U)
+#define HEADLIGHT_OFF_THRESHOLD_MV     (2000U)
 #define HEADLIGHT_OFF_DELAY_MS         (5000U)
 
 #endif

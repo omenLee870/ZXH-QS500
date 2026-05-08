@@ -395,7 +395,7 @@ void App_Headlight_Control_Task(void) {
     uint32_t current_time = sys_tick_1ms;
 
     if (!s_is_lamp_on) {
-        // 如果灯是关的，电压低于 1.5V (1500) 则开灯
+        // 如果灯是关的，电压低于 1.4V (1400) 则开灯
         if (v_light < HEADLIGHT_ON_THRESHOLD_MV) {
             std_gpio_set_pin(GPIO_HEADLIGHT_PORT, GPIO_HEADLIGHT_PIN); // 高电平开大灯
             s_is_lamp_on = true;
@@ -404,7 +404,7 @@ void App_Headlight_Control_Task(void) {
         }
     } 
     else {
-        // 如果灯是开的，电压高于 2.1V (2100mV) 持续 5 秒才关灯
+        // 如果灯是开的，电压高于 2V (2000mV) 持续 5 秒才关灯
         if (v_light > HEADLIGHT_OFF_THRESHOLD_MV) {
             if (!s_is_lamp_off_pending) {
                 s_lamp_off_start_ms = current_time;
