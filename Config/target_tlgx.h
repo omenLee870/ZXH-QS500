@@ -35,6 +35,8 @@
 #define SPEED_ZERO_CONFIRM_COUNT        (3U)
 #define SOC_FILTER_INIT_COUNT           (3U)
 #define SOC_FILTER_COUNT                (15U)
+/* SOC显示滞回（单位 %，防边界抖动） */
+#define SOC_DISPLAY_HYSTERESIS_PCT      (1U)
 /* SOC 分档阈值（单位 %） */
 #define SOC_LEVEL_1_LIMIT               (20U)
 #define SOC_LEVEL_2_LIMIT               (40U)

@@ -205,15 +205,8 @@ void App_UI_Logic_Task(void) {
         }
         s_poweron_selftest_active = false;
 
-        // 自检结束后：先满电显示，再平滑回落到真实电量
-        s_boot_display_active = true;
-        s_boot_soc_display = UI_SOC_MAX_LEVEL;
-        s_boot_soc_tick = 0;
-        s_boot_speed_display = 0U;
-#if !UI_BOOT_SOC_ONLY
-        s_boot_speed_tick = 0U;
-#endif
-        s_boot_soc_hold_start_ms = sys_tick_1ms;
+        // 自检结束后：直接切入真实值显示
+        s_boot_display_active = false;
     }
 
     switch (g_dash_error_state) {
@@ -299,7 +292,7 @@ void App_UI_Logic_Task(void) {
     uint16_t tens_mask = TENS_DIGIT_TABLE[voltage_display / 10U];
     uint16_t units_mask = UNITS_DIGIT_TABLE[voltage_display % 10U];
 #else
-    uint16_t tens_mask = (current_speed >= 10) ? TENS_DIGIT_TABLE[current_speed / 10] : 0;
+    uint16_t tens_mask = TENS_DIGIT_TABLE[current_speed / 10];
     uint16_t units_mask = UNITS_DIGIT_TABLE[current_speed % 10];
 #endif
 

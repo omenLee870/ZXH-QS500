@@ -79,6 +79,9 @@
 #ifndef SOC_FILTER_COUNT
 #define SOC_FILTER_COUNT              (15U)   // 电量消抖帧数 (连续收到15帧相同的电量等级才跳变）
 #endif
+#ifndef SOC_DISPLAY_HYSTERESIS_PCT
+#define SOC_DISPLAY_HYSTERESIS_PCT    (1U)    // SOC显示滞回区间（单位%）
+#endif
 
 /* g_yxt_data.soc 输出给 UI 的显示状态，不再只是 0-5 格。
  * 0: SOC < 10%，第一格 + 油壶灯闪烁
@@ -110,8 +113,6 @@ static struct {
     uint32_t speed_filtered_x100;  // 内部维持 100 倍精度的速度缓存
     uint8_t  speed_zero_cnt;       // 低速归零确认计数器
     bool     soc_inited;           // SOC是否已完成首次有效确认
-    uint8_t  soc_confirm_lvl;      // 正在确认中的目标电量等级
-    uint8_t  soc_confirm_cnt;      // 电量等级确认计数器
 } s_yxt_core = {0};
 
 YXT_Data_t g_yxt_data = {0};
@@ -165,59 +166,63 @@ static uint8_t Apply_Speed_Filter(uint32_t new_speed_x100) {
     return (uint8_t)((s_yxt_core.speed_filtered_x100 + 99U) / 100U);
 }
 
-/**
- * @brief 电量等级消抖算法
- */
-static uint8_t Apply_SOC_Filter(uint8_t raw_soc_percent) {
-    uint8_t target_lvl = 0;
-
-    // 1. 区间映射：按 SOC 百分比转换成 UI 显示状态
+static uint8_t Map_SOC_To_Display_State(uint8_t raw_soc_percent)
+{
     // 边界处理：80/60/40 归到低一档，20 和 15 归到第一格常亮，10 归到第一格+油壶常亮。
-    if (raw_soc_percent > SOC_LEVEL_4_LIMIT) {
-        target_lvl = SOC_STATE_GT80_FIVE_BAR;
-    } else if (raw_soc_percent > SOC_LEVEL_3_LIMIT) {
-        target_lvl = SOC_STATE_61_80_FOUR_BAR;
-    } else if (raw_soc_percent > SOC_LEVEL_2_LIMIT) {
-        target_lvl = SOC_STATE_41_60_THREE_BAR;
-    } else if (raw_soc_percent > SOC_LEVEL_1_LIMIT) {
-        target_lvl = SOC_STATE_21_40_TWO_BAR;
-    } else if (raw_soc_percent >= 15U) {
-        target_lvl = SOC_STATE_15_20_ONE_BAR;
-    } else if (raw_soc_percent >= 10U) {
-        target_lvl = SOC_STATE_10_14_OIL_ON;
-    } else {
-        target_lvl = SOC_STATE_LT10_BLINK;
-    }
+    if (raw_soc_percent > SOC_LEVEL_4_LIMIT) return SOC_STATE_GT80_FIVE_BAR;
+    if (raw_soc_percent > SOC_LEVEL_3_LIMIT) return SOC_STATE_61_80_FOUR_BAR;
+    if (raw_soc_percent > SOC_LEVEL_2_LIMIT) return SOC_STATE_41_60_THREE_BAR;
+    if (raw_soc_percent > SOC_LEVEL_1_LIMIT) return SOC_STATE_21_40_TWO_BAR;
+    if (raw_soc_percent >= 15U) return SOC_STATE_15_20_ONE_BAR;
+    if (raw_soc_percent >= 10U) return SOC_STATE_10_14_OIL_ON;
+    return SOC_STATE_LT10_BLINK;
+}
 
-    // 2. 上电初期：先快速确认，尽快拿到真实SOC，避免长时间显示默认值
+/**
+ * @brief SOC直接显示（仅做小滞回防边界抖动）
+ */
+static uint8_t Apply_SOC_Display(uint8_t raw_soc_percent)
+{
+    const uint8_t h = (SOC_DISPLAY_HYSTERESIS_PCT > 9U) ? 9U : SOC_DISPLAY_HYSTERESIS_PCT;
+
     if (!s_yxt_core.soc_inited) {
-        if (target_lvl == s_yxt_core.soc_confirm_lvl) {
-            if (++s_yxt_core.soc_confirm_cnt >= SOC_FILTER_INIT_COUNT) {
-                g_yxt_data.soc = target_lvl;
-                s_yxt_core.soc_inited = true;
-                s_yxt_core.soc_confirm_cnt = 0;
-            }
-        } else {
-            s_yxt_core.soc_confirm_lvl = target_lvl;
-            s_yxt_core.soc_confirm_cnt = 1U;
-        }
+        s_yxt_core.soc_inited = true;
+        g_yxt_data.soc = Map_SOC_To_Display_State(raw_soc_percent);
         return g_yxt_data.soc;
     }
-
-    // 3. 常态消抖：只有连续多次收到新等级，才更新全局变量
-    if (target_lvl != g_yxt_data.soc) {
-        if (target_lvl == s_yxt_core.soc_confirm_lvl) {
-            if (++s_yxt_core.soc_confirm_cnt >= SOC_FILTER_COUNT) {
-                g_yxt_data.soc = target_lvl;
-                s_yxt_core.soc_confirm_cnt = 0;
-            }
-        } else {
-            s_yxt_core.soc_confirm_lvl = target_lvl;
-            s_yxt_core.soc_confirm_cnt = 0;
-        }
-    } else {
-        s_yxt_core.soc_confirm_cnt = 0;
+ 
+    switch (g_yxt_data.soc) {
+        case SOC_STATE_LT10_BLINK:
+            if (raw_soc_percent < (uint8_t)(10U + h)) return g_yxt_data.soc;
+            break;
+        case SOC_STATE_10_14_OIL_ON:
+            if ((raw_soc_percent >= (uint8_t)(10U - h)) &&
+                (raw_soc_percent <  (uint8_t)(15U + h))) return g_yxt_data.soc;
+            break;
+        case SOC_STATE_15_20_ONE_BAR:
+            if ((raw_soc_percent >= (uint8_t)(15U - h)) &&
+                (raw_soc_percent <= (uint8_t)(SOC_LEVEL_1_LIMIT + h))) return g_yxt_data.soc;
+            break;
+        case SOC_STATE_21_40_TWO_BAR:
+            if ((raw_soc_percent >  (uint8_t)(SOC_LEVEL_1_LIMIT - h)) &&
+                (raw_soc_percent <= (uint8_t)(SOC_LEVEL_2_LIMIT + h))) return g_yxt_data.soc;
+            break;
+        case SOC_STATE_41_60_THREE_BAR:
+            if ((raw_soc_percent >  (uint8_t)(SOC_LEVEL_2_LIMIT - h)) &&
+                (raw_soc_percent <= (uint8_t)(SOC_LEVEL_3_LIMIT + h))) return g_yxt_data.soc;
+            break;
+        case SOC_STATE_61_80_FOUR_BAR:
+            if ((raw_soc_percent >  (uint8_t)(SOC_LEVEL_3_LIMIT - h)) &&
+                (raw_soc_percent <= (uint8_t)(SOC_LEVEL_4_LIMIT + h))) return g_yxt_data.soc;
+            break;
+        case SOC_STATE_GT80_FIVE_BAR:
+            if (raw_soc_percent > (uint8_t)(SOC_LEVEL_4_LIMIT - h)) return g_yxt_data.soc;
+            break;
+        default:
+            break;
     }
+
+    g_yxt_data.soc = Map_SOC_To_Display_State(raw_soc_percent);
     return g_yxt_data.soc;
 }
 
@@ -333,8 +338,8 @@ void YXT_Decode_Task(void) {
         g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_1 ? g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_1 : 0;
     }
 
-    // 5. 电量滤波处理
-    Apply_SOC_Filter(s_yxt_core.buf[9] & 0x7F);
+    // 5. 电量显示处理（直接显示 + 小滞回）
+    Apply_SOC_Display(s_yxt_core.buf[9] & 0x7F);
 
     // 6. 状态位解析
     g_yxt_data.is_parking = (s_yxt_core.buf[2] >> 1) & 0x01;
