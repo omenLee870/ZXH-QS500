@@ -32,6 +32,110 @@
 #define ICON_KMH      (1U << 1)
 #define ICON_HEADLIGHT (1U << 0)
 
+#if defined(PROJECT_TARGET_QS500)
+/* =========================
+ * QS500 映射（原理图第5/6/7页）
+ * ========================= */
+#define QS500_GROUP_DA          0U
+#define QS500_GROUP_DB          1U
+#define QS500_GROUP_DC          2U
+
+#define QS500_U4_OUT(n)         (1U << (n))
+#define QS500_U2_OUT(n)         (1U << (n))
+#define QS500_U7_OUT(n)         (1U << (n))
+
+/* --- LED1（U4） --- */
+#define QS500_DA_LEFT_TURN      QS500_U4_OUT(0)   /* 左转 */
+#define QS500_DA_HEADLIGHT      QS500_U4_OUT(1)   /* 大灯 */
+#define QS500_DA_READY_1        QS500_U4_OUT(2)   /* READY */
+#define QS500_DA_READY_2        QS500_U4_OUT(3)   /* READY */
+#define QS500_DA_MARKER_LIGHT   QS500_U4_OUT(4)   /* 示廓灯 */
+#define QS500_DA_CRUISE         QS500_U4_OUT(5)   /* 巡航 */
+#define QS500_DA_GEAR_ICON      QS500_U4_OUT(6)   /* 挡位 */
+#define QS500_DA_RIGHT_TURN     QS500_U4_OUT(14)  /* 右转 */
+#define QS500_DA_RESERVED_1     QS500_U4_OUT(15)  /* 预留1 */
+
+/* 挡位8（单段）: a,b,c,d,e,f,g -> OUT1-7..13 */
+#define QS500_G8_SEG_A          QS500_U4_OUT(7)
+#define QS500_G8_SEG_B          QS500_U4_OUT(8)
+#define QS500_G8_SEG_C          QS500_U4_OUT(9)
+#define QS500_G8_SEG_D          QS500_U4_OUT(10)
+#define QS500_G8_SEG_E          QS500_U4_OUT(11)
+#define QS500_G8_SEG_F          QS500_U4_OUT(12)
+#define QS500_G8_SEG_G          QS500_U4_OUT(13)
+
+/* DB/DC 组：速度数码（双段并联）
+ * a,b,c,d,e,f,g -> (0|1),(2|3),(4|5),(6|7),(8|9),(10|11),(12|13)
+ */
+#define QS500_SPD_SEG_A         (QS500_U4_OUT(0)  | QS500_U4_OUT(1))
+#define QS500_SPD_SEG_B         (QS500_U4_OUT(2)  | QS500_U4_OUT(3))
+#define QS500_SPD_SEG_C         (QS500_U4_OUT(4)  | QS500_U4_OUT(5))
+#define QS500_SPD_SEG_D         (QS500_U4_OUT(6)  | QS500_U4_OUT(7))
+#define QS500_SPD_SEG_E         (QS500_U4_OUT(8)  | QS500_U4_OUT(9))
+#define QS500_SPD_SEG_F         (QS500_U4_OUT(10) | QS500_U4_OUT(11))
+#define QS500_SPD_SEG_G         (QS500_U4_OUT(12) | QS500_U4_OUT(13))
+
+#define QS500_DB_RESERVED_2     QS500_U4_OUT(14)  /* 预留2 */
+#define QS500_DB_RESERVED_3     QS500_U4_OUT(15)  /* 预留3 */
+#define QS500_DC_TCS            QS500_U4_OUT(14)  /* TCS */
+#define QS500_DC_KMH            QS500_U4_OUT(15)  /* KM/H */
+
+/* --- LED2（U2） --- */
+#define QS500_DA_UV_ICON        QS500_U2_OUT(0)   /* 欠压灯 */
+#define QS500_DA_SOC_LABEL      QS500_U2_OUT(15)  /* SOC 字样 */
+#define QS500_DB_NFC_ICON       QS500_U2_OUT(14)  /* NFC */
+
+/* 电量格1~5（从低到高） */
+#define QS500_BATT_LV1          QS500_U2_OUT(7)   /* DA27 */
+#define QS500_BATT_LV2          QS500_U2_OUT(11)  /* DA2B */
+#define QS500_BATT_LV3          QS500_U2_OUT(15)  /* DB2F */
+#define QS500_BATT_LV4          QS500_U2_OUT(3)   /* DB23 */
+#define QS500_BATT_LV5          QS500_U2_OUT(7)   /* DB27 */
+
+/* 电池框常亮边框（第6页） */
+#define QS500_DA_BATT_FRAME_MASK (QS500_U2_OUT(1) | QS500_U2_OUT(2) | QS500_U2_OUT(3) | QS500_U2_OUT(4) | \
+                                  QS500_U2_OUT(5) | QS500_U2_OUT(6) | QS500_U2_OUT(8) | QS500_U2_OUT(9) | \
+                                  QS500_U2_OUT(10) | QS500_U2_OUT(12) | QS500_U2_OUT(13) | QS500_U2_OUT(14))
+#define QS500_DB_BATT_FRAME_MASK (QS500_U2_OUT(4) | QS500_U2_OUT(5) | QS500_U2_OUT(6) | QS500_U2_OUT(8) | \
+                                  QS500_U2_OUT(9) | QS500_U2_OUT(10) | QS500_U2_OUT(11) | QS500_U2_OUT(12) | \
+                                  QS500_U2_OUT(13))
+
+/* --- LED3（U7） --- */
+#define QS500_DB_KM_ICON        QS500_U7_OUT(11)  /* KM */
+#define QS500_DC_MOTOR_FAULT    QS500_U7_OUT(0)   /* 电机故障 */
+#define QS500_DC_CTRL_FAULT     QS500_U7_OUT(1)   /* 控制器故障 */
+#define QS500_DC_BRAKE_FAULT    QS500_U7_OUT(2)   /* 刹车故障 */
+#define QS500_DC_THROTTLE_FAULT QS500_U7_OUT(3)   /* 转把故障 */
+#define QS500_DC_LOGO_MASK      (QS500_U7_OUT(4) | QS500_U7_OUT(5) | QS500_U7_OUT(6) | \
+                                 QS500_U7_OUT(7) | QS500_U7_OUT(8) | QS500_U7_OUT(9))
+
+static const uint16_t QS500_SPD_DIGIT_MASK[10] = {
+    QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_C | QS500_SPD_SEG_D | QS500_SPD_SEG_E | QS500_SPD_SEG_F,
+    QS500_SPD_SEG_B | QS500_SPD_SEG_C,
+    QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_G | QS500_SPD_SEG_E | QS500_SPD_SEG_D,
+    QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_G | QS500_SPD_SEG_C | QS500_SPD_SEG_D,
+    QS500_SPD_SEG_F | QS500_SPD_SEG_G | QS500_SPD_SEG_B | QS500_SPD_SEG_C,
+    QS500_SPD_SEG_A | QS500_SPD_SEG_F | QS500_SPD_SEG_G | QS500_SPD_SEG_C | QS500_SPD_SEG_D,
+    QS500_SPD_SEG_A | QS500_SPD_SEG_F | QS500_SPD_SEG_E | QS500_SPD_SEG_D | QS500_SPD_SEG_C | QS500_SPD_SEG_G,
+    QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_C,
+    QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_C | QS500_SPD_SEG_D | QS500_SPD_SEG_E | QS500_SPD_SEG_F | QS500_SPD_SEG_G,
+    QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_C | QS500_SPD_SEG_D | QS500_SPD_SEG_F | QS500_SPD_SEG_G
+};
+
+static const uint16_t QS500_GEAR_DIGIT_MASK[10] = {
+    QS500_G8_SEG_A | QS500_G8_SEG_B | QS500_G8_SEG_C | QS500_G8_SEG_D | QS500_G8_SEG_E | QS500_G8_SEG_F,
+    QS500_G8_SEG_B | QS500_G8_SEG_C,
+    QS500_G8_SEG_A | QS500_G8_SEG_B | QS500_G8_SEG_G | QS500_G8_SEG_E | QS500_G8_SEG_D,
+    QS500_G8_SEG_A | QS500_G8_SEG_B | QS500_G8_SEG_G | QS500_G8_SEG_C | QS500_G8_SEG_D,
+    QS500_G8_SEG_F | QS500_G8_SEG_G | QS500_G8_SEG_B | QS500_G8_SEG_C,
+    QS500_G8_SEG_A | QS500_G8_SEG_F | QS500_G8_SEG_G | QS500_G8_SEG_C | QS500_G8_SEG_D,
+    QS500_G8_SEG_A | QS500_G8_SEG_F | QS500_G8_SEG_E | QS500_G8_SEG_D | QS500_G8_SEG_C | QS500_G8_SEG_G,
+    QS500_G8_SEG_A | QS500_G8_SEG_B | QS500_G8_SEG_C,
+    QS500_G8_SEG_A | QS500_G8_SEG_B | QS500_G8_SEG_C | QS500_G8_SEG_D | QS500_G8_SEG_E | QS500_G8_SEG_F | QS500_G8_SEG_G,
+    QS500_G8_SEG_A | QS500_G8_SEG_B | QS500_G8_SEG_C | QS500_G8_SEG_D | QS500_G8_SEG_F | QS500_G8_SEG_G
+};
+#endif
+
 #ifndef UI_POWERON_SELFTEST_DURATION_MS
 #define UI_POWERON_SELFTEST_DURATION_MS 1500U
 #endif
@@ -137,6 +241,12 @@ static const uint16_t UNITS_DIGIT_TABLE[] = {
 };
 
 static uint16_t g_display_buffer[NUM_SCAN_GROUPS];// 显示缓存
+#if defined(PROJECT_TARGET_QS500)
+/* QS500 使用 “扫描组 x 芯片(U4/U2/U7)” 的三平面缓存 */
+static uint16_t g_qs500_scan_u4[NUM_SCAN_GROUPS];
+static uint16_t g_qs500_scan_u2[NUM_SCAN_GROUPS];
+static uint16_t g_qs500_scan_u7[NUM_SCAN_GROUPS];
+#endif
 static bool s_ui_is_inited = false;
 static bool s_is_lamp_on = false; // 记录大灯当前状态
 static bool s_is_lamp_off_pending = false;
@@ -178,6 +288,11 @@ void App_UI_Init(void) {
     /* 2. 应用业务层配置 */
     for(int i = 0; i < NUM_SCAN_GROUPS; i++) {
         g_display_buffer[i] = 0;       // 清空显示缓存
+#if defined(PROJECT_TARGET_QS500)
+        g_qs500_scan_u4[i] = 0U;
+        g_qs500_scan_u2[i] = 0U;
+        g_qs500_scan_u7[i] = 0U;
+#endif
     }
 
     // 默认上电先走 1.5s 全灯自检，开机动画逻辑保留但不自动触发
@@ -186,9 +301,15 @@ void App_UI_Init(void) {
     s_boot_display_active = false;
 #if defined(PROJECT_TARGET_QS500)
     /* QS500 起板阶段：自检先全亮，便于快速确认灯板链路 */
-    g_display_buffer[0] = 0xFFFFU;
-    g_display_buffer[1] = 0xFFFFU;
-    g_display_buffer[2] = 0xFFFFU;
+    g_qs500_scan_u4[QS500_GROUP_DA] = 0xFFFFU;
+    g_qs500_scan_u4[QS500_GROUP_DB] = 0xFFFFU;
+    g_qs500_scan_u4[QS500_GROUP_DC] = 0xFFFFU;
+    g_qs500_scan_u2[QS500_GROUP_DA] = 0xFFFFU;
+    g_qs500_scan_u2[QS500_GROUP_DB] = 0xFFFFU;
+    g_qs500_scan_u2[QS500_GROUP_DC] = 0xFFFFU;
+    g_qs500_scan_u7[QS500_GROUP_DA] = 0xFFFFU;
+    g_qs500_scan_u7[QS500_GROUP_DB] = 0xFFFFU;
+    g_qs500_scan_u7[QS500_GROUP_DC] = 0xFFFFU;
 #else
     g_display_buffer[0] = UI_SELFTEST_DIGIT_MASK;
     g_display_buffer[1] = UI_SELFTEST_DIGIT_MASK;
@@ -211,9 +332,15 @@ void App_UI_Logic_Task(void) {
     if (s_poweron_selftest_active) {
         if ((sys_tick_1ms - s_poweron_selftest_start_ms) < UI_POWERON_SELFTEST_DURATION_MS) {
 #if defined(PROJECT_TARGET_QS500)
-            g_display_buffer[0] = 0xFFFFU;
-            g_display_buffer[1] = 0xFFFFU;
-            g_display_buffer[2] = 0xFFFFU;
+            g_qs500_scan_u4[QS500_GROUP_DA] = 0xFFFFU;
+            g_qs500_scan_u4[QS500_GROUP_DB] = 0xFFFFU;
+            g_qs500_scan_u4[QS500_GROUP_DC] = 0xFFFFU;
+            g_qs500_scan_u2[QS500_GROUP_DA] = 0xFFFFU;
+            g_qs500_scan_u2[QS500_GROUP_DB] = 0xFFFFU;
+            g_qs500_scan_u2[QS500_GROUP_DC] = 0xFFFFU;
+            g_qs500_scan_u7[QS500_GROUP_DA] = 0xFFFFU;
+            g_qs500_scan_u7[QS500_GROUP_DB] = 0xFFFFU;
+            g_qs500_scan_u7[QS500_GROUP_DC] = 0xFFFFU;
 #else
             g_display_buffer[0] = UI_SELFTEST_DIGIT_MASK;
             g_display_buffer[1] = UI_SELFTEST_DIGIT_MASK;
@@ -229,10 +356,23 @@ void App_UI_Logic_Task(void) {
 
     switch (g_dash_error_state) {
         case DASH_ERR_E1_YXT_OFFLINE:
+#if defined(PROJECT_TARGET_QS500)
+            g_qs500_scan_u4[QS500_GROUP_DA] = 0U;
+            g_qs500_scan_u4[QS500_GROUP_DB] = 0U;
+            g_qs500_scan_u4[QS500_GROUP_DC] = QS500_DC_KMH;
+            g_qs500_scan_u2[QS500_GROUP_DA] = 0U;
+            g_qs500_scan_u2[QS500_GROUP_DB] = 0U;
+            g_qs500_scan_u2[QS500_GROUP_DC] = 0U;
+            g_qs500_scan_u7[QS500_GROUP_DA] = 0U;
+            g_qs500_scan_u7[QS500_GROUP_DB] = 0U;
+            g_qs500_scan_u7[QS500_GROUP_DC] = 0U;
+            return;
+#else
             g_display_buffer[0] = UI_ERR_E1_MASK;
             g_display_buffer[1] = UI_ERR_E1_MASK;
             g_display_buffer[2] = 0;
             return;
+#endif
         case DASH_ERR_NONE:
         default:
             break;
@@ -292,7 +432,115 @@ void App_UI_Logic_Task(void) {
     uint8_t current_speed = s_boot_display_active ? s_boot_speed_display : target_speed;
     uint8_t current_soc = s_boot_display_active ? s_boot_soc_display : display_soc;
 
-#if UI_SHOW_LIGHT_VOLTAGE
+#if defined(PROJECT_TARGET_QS500)
+    /* QS500:
+     * 按扫描组分别构建 U4/U2/U7 三片数据。
+     */
+    static uint8_t ui_blink_cnt = 0U;
+    ui_blink_cnt++;
+
+    uint8_t speed = current_speed;
+    uint8_t speed_tens = speed / 10U;
+    uint8_t speed_ones = speed % 10U;
+    uint16_t u4_da = 0U, u4_db = 0U, u4_dc = 0U;
+    uint16_t u2_da = 0U, u2_db = 0U, u2_dc = 0U;
+    uint16_t u7_da = 0U, u7_db = 0U, u7_dc = 0U;
+
+    (void)u2_dc;
+    (void)u7_da;
+
+    /* READY：在线时常亮两颗 */
+    if (g_yxt_data.is_online) {
+        u4_da |= (QS500_DA_READY_1 | QS500_DA_READY_2);
+    }
+
+    /* 大灯图标 */
+    if (s_is_lamp_on) {
+        u4_da |= QS500_DA_HEADLIGHT;
+    }
+
+    /* 巡航图标（协议状态位） */
+    if (g_yxt_data.is_cruise) {
+        u4_da |= QS500_DA_CRUISE;
+    }
+
+    /* 挡位图标与挡位8数字 */
+    uint8_t gear = g_yxt_data.gear;
+    if (gear > 9U) gear = 9U;
+    if (gear >= 1U) {
+        u4_da |= QS500_DA_GEAR_ICON;
+        u4_da |= QS500_GEAR_DIGIT_MASK[gear];
+    }
+
+    u4_db |= QS500_SPD_DIGIT_MASK[speed_tens];
+    u4_dc |= QS500_SPD_DIGIT_MASK[speed_ones];
+
+    /* LED1 页固定功能位 */
+    u4_dc |= QS500_DC_KMH; // 速度单位常亮
+
+    /* 欠压灯 */
+    if (g_yxt_data.is_under_vol) {
+        u2_da |= QS500_DA_UV_ICON;
+    }
+
+    /* LED2 电池框 + SOC 字样 */
+    u2_da |= QS500_DA_BATT_FRAME_MASK;
+    u2_db |= QS500_DB_BATT_FRAME_MASK;
+    u2_da |= QS500_DA_SOC_LABEL;
+
+    /* 电量格 1~5 */
+    switch (current_soc) {
+        case UI_SOC_GT80_FIVE_BAR:
+            u2_db |= QS500_BATT_LV5;
+        case UI_SOC_61_80_FOUR_BAR:
+            u2_db |= QS500_BATT_LV4;
+        case UI_SOC_41_60_THREE_BAR:
+            u2_db |= QS500_BATT_LV3;
+        case UI_SOC_21_40_TWO_BAR:
+            u2_da |= QS500_BATT_LV2;
+        case UI_SOC_15_20_ONE_BAR:
+        case UI_SOC_10_14_OIL_ON:
+            u2_da |= QS500_BATT_LV1;
+            break;
+        case UI_SOC_LT10_BLINK:
+        default:
+            if ((ui_blink_cnt % 20U) < 10U) {
+                u2_da |= QS500_BATT_LV1;
+            }
+            break;
+    }
+
+    /* NFC 指示：先复用 P 档状态 */
+    if (g_yxt_data.is_parking) {
+        u2_db |= QS500_DB_NFC_ICON;
+    }
+
+    /* LED3: KM 与故障灯 */
+    u7_db |= QS500_DB_KM_ICON;
+    if (g_yxt_data.is_motor_fault) {
+        u7_dc |= QS500_DC_MOTOR_FAULT;
+    }
+    if (g_yxt_data.is_controller_fault) {
+        u7_dc |= QS500_DC_CTRL_FAULT;
+    }
+    if (g_yxt_data.is_brake) {
+        u7_dc |= QS500_DC_BRAKE_FAULT;
+    }
+    if (g_yxt_data.is_throttle_fault) {
+        u7_dc |= QS500_DC_THROTTLE_FAULT;
+    }
+
+    g_qs500_scan_u4[QS500_GROUP_DA] = u4_da;
+    g_qs500_scan_u4[QS500_GROUP_DB] = u4_db;
+    g_qs500_scan_u4[QS500_GROUP_DC] = u4_dc;
+    g_qs500_scan_u2[QS500_GROUP_DA] = u2_da;
+    g_qs500_scan_u2[QS500_GROUP_DB] = u2_db;
+    g_qs500_scan_u2[QS500_GROUP_DC] = u2_dc;
+    g_qs500_scan_u7[QS500_GROUP_DA] = u7_da;
+    g_qs500_scan_u7[QS500_GROUP_DB] = u7_db;
+    g_qs500_scan_u7[QS500_GROUP_DC] = u7_dc;
+    return;
+#elif UI_SHOW_LIGHT_VOLTAGE
     static uint32_t s_ui_light_voltage_filtered = 0;
     uint32_t v_light = bsp_adc_get_filtered_voltage();
 
@@ -409,17 +657,19 @@ void Task_DisplayUpdate(void) {
         default: scan_sel = QS500_SCAN_SEL_DC; break;
     }
 
+    uint16_t u4_data = g_qs500_scan_u4[idx];
+    uint16_t u2_data = g_qs500_scan_u2[idx];
     /* U7 基础数据（不含 DA/DB/DC 组选通信号） */
-    uint16_t u7_base = (uint16_t)(g_display_buffer[2] & (uint16_t)(~QS500_SCAN_SEL_MASK));
+    uint16_t u7_base = (uint16_t)(g_qs500_scan_u7[idx] & (uint16_t)(~QS500_SCAN_SEL_MASK));
 
 #if FEATURE_QS500_SCAN_BLANKING
     /* 先发送全组关闭帧，消除切组残影 */
-    Drv_SM16306_WriteChain3(g_display_buffer[0], g_display_buffer[1], u7_base);
+    Drv_SM16306_WriteChain3(u4_data, u2_data, u7_base);
 #endif
 
     /* 再发送目标组选通帧 */
     uint16_t u7_data = (uint16_t)(u7_base | scan_sel);
-    Drv_SM16306_WriteChain3(g_display_buffer[0], g_display_buffer[1], u7_data);
+    Drv_SM16306_WriteChain3(u4_data, u2_data, u7_data);
 
     if (++idx >= NUM_SCAN_GROUPS) idx = 0;
 #else
@@ -438,7 +688,9 @@ void App_Headlight_Control_Task(void) {
         std_gpio_reset_pin(GPIO_HEADLIGHT_PORT, GPIO_HEADLIGHT_PIN);
         s_is_lamp_on = false;
         s_is_lamp_off_pending = false;
+#if !defined(PROJECT_TARGET_QS500)
         g_display_buffer[2] &= (uint16_t)(~ICON_HEADLIGHT);
+#endif
     }
     return;
 #else
@@ -451,7 +703,9 @@ void App_Headlight_Control_Task(void) {
             std_gpio_set_pin(GPIO_HEADLIGHT_PORT, GPIO_HEADLIGHT_PIN); // 高电平开大灯
             s_is_lamp_on = true;
             s_is_lamp_off_pending = false;
+#if !defined(PROJECT_TARGET_QS500)
             g_display_buffer[2] |= ICON_HEADLIGHT;
+#endif
         }
     } 
     else {
@@ -464,7 +718,9 @@ void App_Headlight_Control_Task(void) {
                 std_gpio_reset_pin(GPIO_HEADLIGHT_PORT, GPIO_HEADLIGHT_PIN); // 低电平关大灯
                 s_is_lamp_on = false;
                 s_is_lamp_off_pending = false;
+#if !defined(PROJECT_TARGET_QS500)
                 g_display_buffer[2] &= (uint16_t)(~ICON_HEADLIGHT);
+#endif
             }
         } else {
             s_is_lamp_off_pending = false;

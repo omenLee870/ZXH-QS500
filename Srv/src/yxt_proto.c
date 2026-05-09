@@ -328,14 +328,18 @@ void YXT_Decode_Task(void) {
 
     g_yxt_data.speed = Apply_Speed_Filter(speed_x100);
 
-    if(s_yxt_core.buf[4] & 0x40){
-        g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_4 ? g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_4 : 0;
-    }else if(s_yxt_core.buf[4] & 0x03){
-        g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_3 ? g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_3 : 0;
-    }else if(s_yxt_core.buf[4] & 0x02){
-        g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_2 ? g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_2 : 0;
-    }else{
-        g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_1 ? g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_1 : 0;
+    if (s_yxt_core.buf[4] & 0x40U) {
+        g_yxt_data.gear = 4U;
+        if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_4) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_4;
+    } else if ((s_yxt_core.buf[4] & 0x03U) == 0x03U) {
+        g_yxt_data.gear = 3U;
+        if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_3) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_3;
+    } else if (s_yxt_core.buf[4] & 0x02U) {
+        g_yxt_data.gear = 2U;
+        if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_2) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_2;
+    } else {
+        g_yxt_data.gear = 1U;
+        if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_1) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_1;
     }
 
     // 5. 电量显示处理（直接显示 + 小滞回）
@@ -344,6 +348,10 @@ void YXT_Decode_Task(void) {
     // 6. 状态位解析
     g_yxt_data.is_parking = (s_yxt_core.buf[2] >> 1) & 0x01;
     g_yxt_data.is_under_vol = (s_yxt_core.buf[3] >> 3) & 0x01;
+    g_yxt_data.is_cruise = (s_yxt_core.buf[3] >> 2) & 0x01;
+    g_yxt_data.is_motor_fault = ((s_yxt_core.buf[3] & 0x40U) != 0U) || ((s_yxt_core.buf[3] & 0x01U) != 0U);
+    g_yxt_data.is_controller_fault = (s_yxt_core.buf[3] >> 4) & 0x01;
+    g_yxt_data.is_throttle_fault = (s_yxt_core.buf[3] >> 5) & 0x01;
     g_yxt_data.is_brake = (s_yxt_core.buf[4] >> 5) & 0x01;
 
     // 7. 通讯在线标志
