@@ -214,6 +214,7 @@ static const uint16_t QS500_GEAR_DIGIT_MASK[10] = {
 #define UI_SOC_GT80_FIVE_BAR       6U
 #define UI_SOC_MAX_LEVEL           UI_SOC_GT80_FIVE_BAR
 
+#if !defined(PROJECT_TARGET_QS500)
 static const uint16_t TENS_DIGIT_TABLE[] = {
     T_SEG_A | T_SEG_B | T_SEG_C | T_SEG_D | T_SEG_E | T_SEG_F,
     T_SEG_B | T_SEG_C,
@@ -239,8 +240,11 @@ static const uint16_t UNITS_DIGIT_TABLE[] = {
     U_SEG_A | U_SEG_B | U_SEG_C | U_SEG_D | U_SEG_E | U_SEG_F | U_SEG_G,
     U_SEG_A | U_SEG_B | U_SEG_C | U_SEG_D | U_SEG_F | U_SEG_G
 };
+#endif
 
+#if !defined(PROJECT_TARGET_QS500)
 static uint16_t g_display_buffer[NUM_SCAN_GROUPS];// 显示缓存
+#endif
 #if defined(PROJECT_TARGET_QS500)
 /* QS500 使用 “扫描组 x 芯片(U4/U2/U7)” 的三平面缓存 */
 static uint16_t g_qs500_scan_u4[NUM_SCAN_GROUPS];
@@ -249,8 +253,10 @@ static uint16_t g_qs500_scan_u7[NUM_SCAN_GROUPS];
 #endif
 static bool s_ui_is_inited = false;
 static bool s_is_lamp_on = false; // 记录大灯当前状态
+#if (FEATURE_HEADLIGHT_CONTROL && FEATURE_LIGHT_SENSOR_ADC)
 static bool s_is_lamp_off_pending = false;
 static uint32_t s_lamp_off_start_ms = 0;
+#endif
 static bool s_poweron_selftest_active = false;
 static uint32_t s_poweron_selftest_start_ms = 0;
 static bool s_boot_display_active = false;
@@ -287,7 +293,9 @@ void App_UI_Init(void) {
 
     /* 2. 应用业务层配置 */
     for(int i = 0; i < NUM_SCAN_GROUPS; i++) {
+#if !defined(PROJECT_TARGET_QS500)
         g_display_buffer[i] = 0;       // 清空显示缓存
+#endif
 #if defined(PROJECT_TARGET_QS500)
         g_qs500_scan_u4[i] = 0U;
         g_qs500_scan_u2[i] = 0U;
@@ -540,7 +548,8 @@ void App_UI_Logic_Task(void) {
     g_qs500_scan_u7[QS500_GROUP_DB] = u7_db;
     g_qs500_scan_u7[QS500_GROUP_DC] = u7_dc;
     return;
-#elif UI_SHOW_LIGHT_VOLTAGE
+#else
+#if UI_SHOW_LIGHT_VOLTAGE
     static uint32_t s_ui_light_voltage_filtered = 0;
     uint32_t v_light = bsp_adc_get_filtered_voltage();
 
@@ -616,6 +625,7 @@ void App_UI_Logic_Task(void) {
 
     // 将最终生成的图标位图存入 DC 扫描组
     g_display_buffer[2] = icon_buffer;
+#endif
 }
 
 /**
@@ -687,7 +697,6 @@ void App_Headlight_Control_Task(void) {
     if (s_is_lamp_on) {
         std_gpio_reset_pin(GPIO_HEADLIGHT_PORT, GPIO_HEADLIGHT_PIN);
         s_is_lamp_on = false;
-        s_is_lamp_off_pending = false;
 #if !defined(PROJECT_TARGET_QS500)
         g_display_buffer[2] &= (uint16_t)(~ICON_HEADLIGHT);
 #endif

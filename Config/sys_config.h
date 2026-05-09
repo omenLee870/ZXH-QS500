@@ -6,8 +6,8 @@
  * 每次编译新项目时，只需在这里切换宏定义即可
  */
 
-#define PROJECT_TARGET_TLGX        // TLGX项目（当前基线）
-// #define PROJECT_TARGET_QS500    // QS500定制款
+//#define PROJECT_TARGET_TLGX        // TLGX项目（当前基线）
+ #define PROJECT_TARGET_QS500    // QS500定制款
 
 /* 目标选择检查：必须且只能开启一个 */
 #if ((defined(PROJECT_TARGET_TLGX) ? 1 : 0) + \
