@@ -18,7 +18,8 @@
 /* --- 驱动/协议配置 --- */
 #define YXT_PROTOCOL_Y34B_20221224      (1U)
 #define YXT_PROTOCOL_SHARE_V11          (2U)
-#define YXT_PROTOCOL_SELECT             YXT_PROTOCOL_SHARE_V11
+#define YXT_PROTOCOL_YADEA_V10          (3U)
+#define YXT_PROTOCOL_SELECT             YXT_PROTOCOL_YADEA_V10
 /* 一线通通信策略 */
 #define YXT_COMM_TIMEOUT_MS             (3000U)
 #define YXT_COMM_RECOVER_VALID_FRAMES   (3U)
@@ -75,6 +76,8 @@
 /* 一线通采样（已确认：MCU-YXT -> PB5） */
 #define GPIO_YXT_PORT                   GPIOB
 #define GPIO_YXT_PIN                    GPIO_PIN_5
+/* QS500 实板链路按非反相处理 */
+#define YXT_INPUT_INVERTED              (0U)
 
 /* 扫描组供电控制（待第二阶段驱动适配）
  * QS500 扫描路径与 TLGX 不同，第一阶段先关闭 GPIO 扫描控制。

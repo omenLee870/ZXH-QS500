@@ -18,6 +18,7 @@
 /* 一线通协议版本选择 */
 #define YXT_PROTOCOL_Y34B_20221224      (1U)
 #define YXT_PROTOCOL_SHARE_V11          (2U)
+#define YXT_PROTOCOL_YADEA_V10          (3U)
 
 /* 当前默认切换为共享 1.1 协议；如需回退 Y34B，改为 YXT_PROTOCOL_Y34B_20221224 */
 #ifndef YXT_PROTOCOL_SELECT
@@ -56,6 +57,8 @@
 /* 一线通采样 */
 #define GPIO_YXT_PORT                   GPIOA
 #define GPIO_YXT_PIN                    GPIO_PIN_7
+/* TLGX 量产基线沿用历史反相采样 */
+#define YXT_INPUT_INVERTED              (1U)
 
 /* 扫描组供电控制（COM端 - PMOS控制） */
 #define FEATURE_GPIO_SCAN               (1U)

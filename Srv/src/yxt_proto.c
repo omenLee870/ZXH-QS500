@@ -10,6 +10,9 @@
 #ifndef YXT_COMM_RECOVER_VALID_FRAMES
 #define YXT_COMM_RECOVER_VALID_FRAMES  (3U)
 #endif
+#ifndef YXT_INPUT_INVERTED
+#define YXT_INPUT_INVERTED             (1U)
+#endif
 
 // 1. 速度换算系数 (对应你代码中的 C_YXT_SPEED，用于霍尔脉冲模式)
 #ifndef C_YXT_SPEED
@@ -25,19 +28,19 @@
 #define YXT_FRAME_TOTAL_BITS      (1U + (YXT_FRAME_DATA_BYTES * 8U))
 #define YXT_CHECKSUM_INDEX        12U
 #define YXT_CHECKSUM_XOR_BYTES    12U    // DATA0 ~ DATA11
-#define YXT_SPEED_MODE_BY_D6      1U     // DATA5.D6: 1=实际车速, 0=霍尔计数
-#elif (YXT_PROTOCOL_SELECT == YXT_PROTOCOL_SHARE_V11)
+#elif (YXT_PROTOCOL_SELECT == YXT_PROTOCOL_SHARE_V11) || \
+      (YXT_PROTOCOL_SELECT == YXT_PROTOCOL_YADEA_V10)
 #define YXT_FRAME_DATA_BYTES      12U    // DATA0 ~ DATA11
 #define YXT_FRAME_TOTAL_BITS      (1U + (YXT_FRAME_DATA_BYTES * 8U))
 #define YXT_CHECKSUM_INDEX        11U
 #define YXT_CHECKSUM_XOR_BYTES    11U    // DATA0 ~ DATA10
-#define YXT_SPEED_MODE_BY_D6      0U     // 共享 1.1 固定霍尔计数模式
 #else
 #error "Unsupported YXT protocol selection. Please check YXT_PROTOCOL_SELECT."
 #endif
 
 #define YXT_FRAME_BUFFER_BYTES    13U
 #define YXT_SPEED_DEN             (C_YXT_SPEED + R_YXT_SPEED_SET - 9U)
+#define YXT_DEVICE_CODE_VALUE     (0x61U)
 
 // 2. SOC 电量格划分区间 (0-100%)
 #ifndef SOC_LEVEL_1_LIMIT
@@ -138,6 +141,55 @@ static void YXT_Update_Comm_State(uint32_t now_ms) {
     }
 }
 
+static void YXT_On_Invalid_Frame(void) {
+    if (g_dash_error_state == DASH_ERR_E1_YXT_OFFLINE) {
+        s_yxt_recover_valid_cnt = 0;
+    }
+}
+
+static void YXT_On_Valid_Frame(uint32_t now_ms) {
+    s_yxt_last_valid_ms = now_ms;
+    if (g_dash_error_state == DASH_ERR_E1_YXT_OFFLINE) {
+        if (s_yxt_recover_valid_cnt < YXT_COMM_RECOVER_VALID_FRAMES) {
+            s_yxt_recover_valid_cnt++;
+        }
+
+        if (s_yxt_recover_valid_cnt >= YXT_COMM_RECOVER_VALID_FRAMES) {
+            g_yxt_data.is_online = true;
+            g_dash_error_state = DASH_ERR_NONE;
+            s_yxt_recover_valid_cnt = 0;
+        } else {
+            g_yxt_data.is_online = false;
+        }
+    } else {
+        g_yxt_data.is_online = true;
+        g_dash_error_state = DASH_ERR_NONE;
+        s_yxt_recover_valid_cnt = 0;
+    }
+}
+
+static void YXT_Apply_Speed_Limit_By_Gear(void) {
+    if (g_yxt_data.gear >= 4U) {
+        if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_4) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_4;
+    } else if (g_yxt_data.gear == 3U) {
+        if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_3) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_3;
+    } else if (g_yxt_data.gear == 2U) {
+        if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_2) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_2;
+    } else {
+        if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_1) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_1;
+    }
+}
+
+static void YXT_Parse_Common_Status(void) {
+    g_yxt_data.is_parking = (s_yxt_core.buf[2] >> 1) & 0x01;
+    g_yxt_data.is_under_vol = (s_yxt_core.buf[3] >> 3) & 0x01;
+    g_yxt_data.is_cruise = (s_yxt_core.buf[3] >> 2) & 0x01;
+    g_yxt_data.is_motor_fault = ((s_yxt_core.buf[3] & 0x40U) != 0U) || ((s_yxt_core.buf[3] & 0x01U) != 0U);
+    g_yxt_data.is_controller_fault = (s_yxt_core.buf[3] >> 4) & 0x01;
+    g_yxt_data.is_throttle_fault = (s_yxt_core.buf[3] >> 5) & 0x01;
+    g_yxt_data.is_brake = (s_yxt_core.buf[4] >> 5) & 0x01;
+}
+
 /**
  * @brief 速度一阶低通滤波算法
  * 核心公式：$V_{out} = \frac{V_{out} \times (8 - \alpha) + V_{new} \times \alpha}{8}$
@@ -227,8 +279,14 @@ static uint8_t Apply_SOC_Display(uint8_t raw_soc_percent)
 }
 
 void YXT_Sampling_Handler(void) {
-    // 硬件反相适配 (根据逻辑分析仪相反波形)
-    bool cur_level = !std_gpio_get_input_pin(GPIO_YXT_PORT, GPIO_YXT_PIN);
+    bool cur_level;
+#if (YXT_INPUT_INVERTED != 0U)
+    // 输入硬件反相时，软件侧翻转
+    cur_level = !std_gpio_get_input_pin(GPIO_YXT_PORT, GPIO_YXT_PIN);
+#else
+    // 输入硬件不反相，直接采样
+    cur_level = std_gpio_get_input_pin(GPIO_YXT_PORT, GPIO_YXT_PIN);
+#endif
     
     if (++s_yxt_core.timeout_cnt > 500) {
         s_yxt_core.step = 0;
@@ -280,8 +338,9 @@ void YXT_Sampling_Handler(void) {
 
 /**
  * @brief 一线通数据解析任务 (建议 10ms - 20ms 调用一次)
- * 支持协议：Y34B / 共享 1.1（由 YXT_PROTOCOL_SELECT 宏选择）
+ * 支持协议：Y34B / TLGX共享1.1 / 雅迪1.0（由 YXT_PROTOCOL_SELECT 宏选择）
  */
+#if (YXT_PROTOCOL_SELECT == YXT_PROTOCOL_YADEA_V10)
 void YXT_Decode_Task(void) {
     uint32_t now_ms = sys_tick_1ms;
     YXT_Update_Comm_State(now_ms);
@@ -290,11 +349,13 @@ void YXT_Decode_Task(void) {
     if (!s_yxt_core.frame_ready) return;
     s_yxt_core.frame_ready = false; // 必须清除标志位
 
-    // 2. 帧头二次验证 (防止杂波干扰)
-    if (s_yxt_core.buf[0] != 0x08) {
-        if (g_dash_error_state == DASH_ERR_E1_YXT_OFFLINE) {
-            s_yxt_recover_valid_cnt = 0;
-        }
+    // 2. 帧头二次验证 (雅迪1.0: DATA0=0x08, DATA1=0x61)
+    if (s_yxt_core.buf[0] != 0x08U) {
+        YXT_On_Invalid_Frame();
+        return;
+    }
+    if (s_yxt_core.buf[1] != YXT_DEVICE_CODE_VALUE) {
+        YXT_On_Invalid_Frame();
         return;
     }
 
@@ -304,73 +365,143 @@ void YXT_Decode_Task(void) {
         check_val ^= s_yxt_core.buf[i];
     }
     if (check_val != s_yxt_core.buf[YXT_CHECKSUM_INDEX]) {
-        if (g_dash_error_state == DASH_ERR_E1_YXT_OFFLINE) {
-            s_yxt_recover_valid_cnt = 0;
-        }
+        YXT_On_Invalid_Frame();
         return;
     }
 
-    // 4. 速度解析逻辑
+    // 4. 速度解析（雅迪1.0按霍尔计数模式）
     uint16_t raw_val = (uint16_t)((s_yxt_core.buf[7] << 8) | s_yxt_core.buf[8]);
-    uint32_t speed_x100 = 0U;
-
-#if (YXT_SPEED_MODE_BY_D6 == 1U)
-    if ((s_yxt_core.buf[5] & 0x40U) != 0U) {
-        // 实际速度模式：raw 为 km/h*10，提升到 x100 精度
-        speed_x100 = (uint32_t)raw_val * 10U;
-    } else {
-        // 霍尔计数模式：先转 x100 并在除法处四舍五入，减少前级掉精度
-        speed_x100 = ((uint32_t)raw_val * 100U + (YXT_SPEED_DEN / 2U)) / YXT_SPEED_DEN;
-    }
-#else
-    speed_x100 = ((uint32_t)raw_val * 100U + (YXT_SPEED_DEN / 2U)) / YXT_SPEED_DEN;
-#endif
+    uint32_t speed_x100 = ((uint32_t)raw_val * 100U + (YXT_SPEED_DEN / 2U)) / YXT_SPEED_DEN;
 
     g_yxt_data.speed = Apply_Speed_Filter(speed_x100);
 
-    if (s_yxt_core.buf[4] & 0x40U) {
-        g_yxt_data.gear = 4U;
-        if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_4) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_4;
-    } else if ((s_yxt_core.buf[4] & 0x03U) == 0x03U) {
-        g_yxt_data.gear = 3U;
-        if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_3) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_3;
-    } else if (s_yxt_core.buf[4] & 0x02U) {
-        g_yxt_data.gear = 2U;
-        if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_2) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_2;
-    } else {
-        g_yxt_data.gear = 1U;
-        if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_1) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_1;
+    {
+        /* 雅迪1.0: DATA4.D7 为速度模式高位，D1:D0 为低两位。 */
+        uint8_t speed_mode = (uint8_t)(((s_yxt_core.buf[4] >> 7) & 0x01U) << 2) |
+                             (uint8_t)(s_yxt_core.buf[4] & 0x03U);
+
+        if (speed_mode >= 7U) {
+            g_yxt_data.gear = 7U;
+        } else if (speed_mode == 0U) {
+            /* 无三速控制器时维持 1 档显示，兼容现有 UI 语义。 */
+            g_yxt_data.gear = 1U;
+        } else {
+            g_yxt_data.gear = speed_mode;
+        }
     }
+
+    YXT_Apply_Speed_Limit_By_Gear();
 
     // 5. 电量显示处理（直接显示 + 小滞回）
     Apply_SOC_Display(s_yxt_core.buf[9] & 0x7F);
 
     // 6. 状态位解析
-    g_yxt_data.is_parking = (s_yxt_core.buf[2] >> 1) & 0x01;
-    g_yxt_data.is_under_vol = (s_yxt_core.buf[3] >> 3) & 0x01;
-    g_yxt_data.is_cruise = (s_yxt_core.buf[3] >> 2) & 0x01;
-    g_yxt_data.is_motor_fault = ((s_yxt_core.buf[3] & 0x40U) != 0U) || ((s_yxt_core.buf[3] & 0x01U) != 0U);
-    g_yxt_data.is_controller_fault = (s_yxt_core.buf[3] >> 4) & 0x01;
-    g_yxt_data.is_throttle_fault = (s_yxt_core.buf[3] >> 5) & 0x01;
-    g_yxt_data.is_brake = (s_yxt_core.buf[4] >> 5) & 0x01;
-
-    // 7. 通讯在线标志
-    s_yxt_last_valid_ms = now_ms;
-    if (g_dash_error_state == DASH_ERR_E1_YXT_OFFLINE) {
-        if (s_yxt_recover_valid_cnt < YXT_COMM_RECOVER_VALID_FRAMES) {
-            s_yxt_recover_valid_cnt++;
-        }
-
-        if (s_yxt_recover_valid_cnt >= YXT_COMM_RECOVER_VALID_FRAMES) {
-            g_yxt_data.is_online = true;
-            g_dash_error_state = DASH_ERR_NONE;
-            s_yxt_recover_valid_cnt = 0;
-        } else {
-            g_yxt_data.is_online = false;
-        }
-    } else {
-        g_yxt_data.is_online = true;
-        g_dash_error_state = DASH_ERR_NONE;
-        s_yxt_recover_valid_cnt = 0;
-    }
+    YXT_Parse_Common_Status();
+    YXT_On_Valid_Frame(now_ms);
 }
+#elif (YXT_PROTOCOL_SELECT == YXT_PROTOCOL_SHARE_V11)
+void YXT_Decode_Task(void) {
+    uint32_t now_ms = sys_tick_1ms;
+    YXT_Update_Comm_State(now_ms);
+
+    // 1. 检查一帧数据是否接收完成
+    if (!s_yxt_core.frame_ready) return;
+    s_yxt_core.frame_ready = false;
+
+    // 2. 帧头二次验证 (TLGX 共享1.1)
+    if (s_yxt_core.buf[0] != 0x08U) {
+        YXT_On_Invalid_Frame();
+        return;
+    }
+
+    // 3. 异或校验验证
+    {
+        uint8_t check_val = 0U;
+        for (uint8_t i = 0U; i < YXT_CHECKSUM_XOR_BYTES; i++) {
+            check_val ^= s_yxt_core.buf[i];
+        }
+        if (check_val != s_yxt_core.buf[YXT_CHECKSUM_INDEX]) {
+            YXT_On_Invalid_Frame();
+            return;
+        }
+    }
+
+    // 4. 速度解析逻辑（共享1.1固定霍尔计数模式）
+    {
+        uint16_t raw_val = (uint16_t)((s_yxt_core.buf[7] << 8) | s_yxt_core.buf[8]);
+        uint32_t speed_x100 = ((uint32_t)raw_val * 100U + (YXT_SPEED_DEN / 2U)) / YXT_SPEED_DEN;
+        g_yxt_data.speed = Apply_Speed_Filter(speed_x100);
+    }
+
+    /* TLGX 历史档位语义：D6 优先，D1:D0 辅助 */
+    if (s_yxt_core.buf[4] & 0x40U) {
+        g_yxt_data.gear = 4U;
+    } else if ((s_yxt_core.buf[4] & 0x03U) == 0x03U) {
+        g_yxt_data.gear = 3U;
+    } else if (s_yxt_core.buf[4] & 0x02U) {
+        g_yxt_data.gear = 2U;
+    } else {
+        g_yxt_data.gear = 1U;
+    }
+    YXT_Apply_Speed_Limit_By_Gear();
+
+    // 5. 电量显示处理（直接显示 + 小滞回）
+    Apply_SOC_Display(s_yxt_core.buf[9] & 0x7FU);
+
+    // 6. 状态位解析
+    YXT_Parse_Common_Status();
+    YXT_On_Valid_Frame(now_ms);
+}
+#elif (YXT_PROTOCOL_SELECT == YXT_PROTOCOL_Y34B_20221224)
+void YXT_Decode_Task(void) {
+    uint32_t now_ms = sys_tick_1ms;
+    YXT_Update_Comm_State(now_ms);
+
+    if (!s_yxt_core.frame_ready) return;
+    s_yxt_core.frame_ready = false;
+
+    if ((s_yxt_core.buf[0] != 0x08U) || (s_yxt_core.buf[1] != YXT_DEVICE_CODE_VALUE)) {
+        YXT_On_Invalid_Frame();
+        return;
+    }
+
+    uint8_t check_val = 0U;
+    for (uint8_t i = 0U; i < YXT_CHECKSUM_XOR_BYTES; i++) {
+        check_val ^= s_yxt_core.buf[i];
+    }
+    if (check_val != s_yxt_core.buf[YXT_CHECKSUM_INDEX]) {
+        YXT_On_Invalid_Frame();
+        return;
+    }
+
+    {
+        uint16_t raw_val = (uint16_t)((s_yxt_core.buf[7] << 8) | s_yxt_core.buf[8]);
+        uint32_t speed_x100;
+
+        if ((s_yxt_core.buf[5] & 0x40U) != 0U) {
+            // DATA5.D6=1：实际车速模式（km/h*10）
+            speed_x100 = (uint32_t)raw_val * 10U;
+        } else {
+            // DATA5.D6=0：霍尔计数模式
+            speed_x100 = ((uint32_t)raw_val * 100U + (YXT_SPEED_DEN / 2U)) / YXT_SPEED_DEN;
+        }
+        g_yxt_data.speed = Apply_Speed_Filter(speed_x100);
+    }
+
+    /* Y34B 保持历史档位语义，避免回归：D6优先，D1:D0 为辅助。 */
+    if (s_yxt_core.buf[4] & 0x40U) {
+        g_yxt_data.gear = 4U;
+    } else if ((s_yxt_core.buf[4] & 0x03U) == 0x03U) {
+        g_yxt_data.gear = 3U;
+    } else if (s_yxt_core.buf[4] & 0x02U) {
+        g_yxt_data.gear = 2U;
+    } else {
+        g_yxt_data.gear = 1U;
+    }
+    YXT_Apply_Speed_Limit_By_Gear();
+
+    Apply_SOC_Display(s_yxt_core.buf[9] & 0x7FU);
+    YXT_Parse_Common_Status();
+    YXT_On_Valid_Frame(now_ms);
+}
+#endif
