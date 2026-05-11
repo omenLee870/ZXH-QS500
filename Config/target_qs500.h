@@ -11,8 +11,8 @@
 
 /* --- 功能开关（1=启用，0=关闭） --- */
 #define FEATURE_YXT_COMM                (1U)
-/* QS500 光敏/自动大灯链路待实板确认，第一阶段先关闭 */
-#define FEATURE_LIGHT_SENSOR_ADC        (0U)
+/* QS500 使用 ADC 采样“电门电量”并映射电量显示 */
+#define FEATURE_LIGHT_SENSOR_ADC        (1U)
 #define FEATURE_HEADLIGHT_CONTROL       (0U)
 
 /* --- 驱动/协议配置 --- */
@@ -122,10 +122,34 @@
 #define GPIO_HEADLIGHT_PORT             GPIOA
 #define GPIO_HEADLIGHT_PIN              GPIO_PIN_0
 
-/* ADC 光敏采样（待确认，当前功能已关闭） */
+/* ADC 电门电量采样 */
 #define GPIO_ADC_PORT                   GPIOA
 #define GPIO_ADC_PIN                    GPIO_PIN_4
 #define ADC_LIGHT_CH                    ADC_CHANNEL_2
+/* 按老项目方案：VBGR反算VDD + 分压比 + 自动电压档位 */
+#define FEATURE_QS500_SOC_FROM_ADC      (1U)
+#define C_BAT_ADC_DIV                   (23U)   /* 分压比=(Rtop+Rbottom)/Rbottom */
+#define C_AUTO_VOL_RANGE                (1U)    /* 1=自动识别48/60/72V */
+#define C_AUTO_VOL_48V_MAX              (5600U) /* 单位10mV */
+#define C_AUTO_VOL_72V_MIN              (6200U) /* 单位10mV */
+#define C_BAT_DEFAULT_SET               (1U)    /* 自动识别关闭时默认60V档 */
+#define C_BAT_LEVEL_DEBOUNCE_COUNT      (30U)   /* 电量格缓变计数 */
+
+/* 48V阈值（单位10mV） */
+#define C_BAT_48V_1                     (4650U)
+#define C_BAT_48V_2                     (4800U)
+#define C_BAT_48V_3                     (5000U)
+#define C_BAT_48V_4                     (5200U)
+/* 60V阈值（单位10mV） */
+#define C_BAT_60V_1                     (5850U)
+#define C_BAT_60V_2                     (6100U)
+#define C_BAT_60V_3                     (6350U)
+#define C_BAT_60V_4                     (6600U)
+/* 72V阈值（单位10mV） */
+#define C_BAT_72V_1                     (7050U)
+#define C_BAT_72V_2                     (7340U)
+#define C_BAT_72V_3                     (7670U)
+#define C_BAT_72V_4                     (8000U)
 
 /* --- 业务/APP配置 --- */
 /* UI 上电/显示策略 */

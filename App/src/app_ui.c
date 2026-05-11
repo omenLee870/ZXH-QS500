@@ -205,6 +205,10 @@ static const uint16_t QS500_GEAR_DIGIT_MASK[10] = {
 #define UI_BOOT_SOC_ONLY         1U
 #endif
 
+#ifndef FEATURE_QS500_SOC_FROM_ADC
+#define FEATURE_QS500_SOC_FROM_ADC 0U
+#endif
+
 /* g_yxt_data.soc 映射后的显示状态：
  * 0: SOC < 10%，第一格 + 油壶灯闪烁
  * 1: 10% <= SOC < 15%，第一格 + 油壶灯常亮
@@ -409,6 +413,10 @@ void App_UI_Logic_Task(void) {
 
     uint8_t target_speed = g_yxt_data.speed;
     uint8_t display_soc = g_yxt_data.soc;
+
+#if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_SOC_FROM_ADC
+    display_soc = bsp_adc_get_qs500_soc_state();
+#endif
 
     if (target_speed > 99U) target_speed = 99U;
     if (display_soc > UI_SOC_MAX_LEVEL) display_soc = UI_SOC_MAX_LEVEL;

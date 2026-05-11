@@ -3,6 +3,9 @@
 #if FEATURE_QS500_NY8_LAMP
 #include "drv_ny8_lamp.h"
 #endif
+#if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_SOC_FROM_ADC
+#include "bsp_adc.h"
+#endif
 #include <stddef.h>
 
 /* 外部引入系统毫秒计数 */
@@ -33,6 +36,9 @@ static Task_t task_list[] = {
 #endif
 #if FEATURE_QS500_NY8_LAMP
     {Drv_NY8_Lamp_Decode_Task, 10,   0},  // NY8灯测DAT解码
+#endif
+#if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_SOC_FROM_ADC
+    {bsp_adc_battery_update_100ms, 100, 0}, // ADC电池电压处理：100ms
 #endif
     {App_UI_Logic_Task,    50,       0},  // 业务映射：50ms把速度/挡位算成显存位图
 #if (FEATURE_HEADLIGHT_CONTROL && FEATURE_LIGHT_SENSOR_ADC)

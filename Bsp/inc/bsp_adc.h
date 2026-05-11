@@ -20,4 +20,11 @@ void tim3_init(void);
 // uint32_t bsp_adc_get_adcvalue(void);
 uint32_t bsp_adc_get_filtered_voltage(void);
 
+/* QS500 电池电量链路（按100ms节拍调用） */
+void bsp_adc_battery_update_100ms(void);
+uint16_t bsp_adc_get_battery_voltage_10mv(void);
+uint8_t bsp_adc_get_battery_set(void);       /* 0=48V,1=60V,2=72V */
+uint8_t bsp_adc_get_battery_level(void);     /* 0..4 */
+uint8_t bsp_adc_get_qs500_soc_state(void);   /* 0..6, 对应UI_SOC_* */
+
 #endif
