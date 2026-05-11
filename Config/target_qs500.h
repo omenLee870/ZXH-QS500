@@ -79,25 +79,30 @@
 /* QS500 实板链路按非反相处理 */
 #define YXT_INPUT_INVERTED              (0U)
 
-/* NY8A051H 灯控 DAT（主控->NY8） */
+/* 灯测IC（NY8A051H）DAT 输入（U6.PB2 -> U3.DAT） */
 #define FEATURE_QS500_NY8_LAMP          (1U)
 #define GPIO_NY8_DAT_PORT               GPIOB
 #define GPIO_NY8_DAT_PIN                GPIO_PIN_7
-/* DAT 发码时序（100us中断节拍） */
-#define NY8_SYNC_LOW_TICKS              (50U)   /* 5ms 低 */
-#define NY8_SYNC_HIGH_TICKS             (3U)    /* 250us 高（100us粒度近似） */
-#define NY8_BIT0_LOW_TICKS              (5U)    /* bit0: 500us 低 */
-#define NY8_BIT0_HIGH_TICKS             (3U)    /* bit0: 250us 高 */
-#define NY8_BIT1_LOW_TICKS              (3U)    /* bit1: 250us 低 */
-#define NY8_BIT1_HIGH_TICKS             (5U)    /* bit1: 500us 高 */
-/* DAT 位语义（6位：bit5..bit0；bit4无效固定0） */
-#define NY8_CMD_LEFT_BIT                (0U)    /* PB3 */
-#define NY8_CMD_RIGHT_BIT               (1U)    /* PB0 */
-#define NY8_CMD_MARKER_BIT              (2U)    /* PB1 */
-#define NY8_CMD_FOG_BIT                 (3U)    /* PB5 */
-#define NY8_CMD_HEADLIGHT_BIT           (5U)    /* PB4 */
-#define NY8_CMD_UNUSED_BIT              (4U)    /* 无效位，固定0 */
-#define NY8_CMD_ACTIVE_HIGH             (1U)    /* 1=对应NY8输出高电平 */
+/* DAT 解码参数（100us采样周期）
+ * 协议：5ms低 + 250us高 同步头，后跟6bit数据（bit5先发，bit4无效）
+ * 0: 500us低 + 250us高
+ * 1: 250us低 + 500us高
+ */
+#define NY8_SYNC_LOW_MIN_TICKS          (40U)
+#define NY8_SYNC_LOW_MAX_TICKS          (65U)
+#define NY8_SYNC_HIGH_MIN_TICKS         (2U)
+#define NY8_SYNC_HIGH_MAX_TICKS         (5U)
+#define NY8_BIT_SHORT_MIN_TICKS         (2U)
+#define NY8_BIT_SHORT_MAX_TICKS         (4U)
+#define NY8_BIT_LONG_MIN_TICKS          (4U)
+#define NY8_BIT_LONG_MAX_TICKS          (7U)
+#define NY8_DAT_TIMEOUT_MS              (300U)  /* 超时判离线 */
+#define NY8_DAT_ACTIVE_HIGH             (1U)    /* bit=1 对应高电平 */
+/* 默认位映射（后续按实测可直接改这4个宏） */
+#define NY8_DAT_LEFT_BIT                (0U)
+#define NY8_DAT_RIGHT_BIT               (1U)
+#define NY8_DAT_MARKER_BIT              (2U)
+#define NY8_DAT_FOG_BIT                 (3U)
 
 /* 扫描组供电控制（待第二阶段驱动适配）
  * QS500 扫描路径与 TLGX 不同，第一阶段先关闭 GPIO 扫描控制。

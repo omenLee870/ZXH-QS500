@@ -166,6 +166,12 @@ static const uint16_t QS500_GEAR_DIGIT_MASK[10] = {
 #ifndef HEADLIGHT_OFF_DELAY_MS
 #define HEADLIGHT_OFF_DELAY_MS      5000U
 #endif
+#ifndef UI_TURN_BLINK_ON_MS
+#define UI_TURN_BLINK_ON_MS         500U
+#endif
+#ifndef UI_TURN_BLINK_OFF_MS
+#define UI_TURN_BLINK_OFF_MS        700U
+#endif
 
 #ifndef UI_BOOT_SPEED_START
 #define UI_BOOT_SPEED_START      25U
@@ -270,6 +276,10 @@ static uint8_t s_boot_speed_tick = 0;
 #endif
 static uint8_t s_boot_soc_tick = 0;
 static uint32_t s_boot_soc_hold_start_ms = 0;
+#if defined(PROJECT_TARGET_QS500)
+static bool s_turn_blink_on = true;
+static uint32_t s_turn_blink_last_ms = 0;
+#endif
 extern volatile uint32_t sys_tick_1ms;
 
 void App_UI_EnterBootDisplay(void) {
@@ -280,6 +290,10 @@ void App_UI_EnterBootDisplay(void) {
     s_boot_speed_tick = 0;
 #endif
     s_boot_soc_tick = 0;
+#if defined(PROJECT_TARGET_QS500)
+    s_turn_blink_on = true;
+    s_turn_blink_last_ms = sys_tick_1ms;
+#endif
 }
 
 void App_UI_Init(void) {
@@ -310,6 +324,10 @@ void App_UI_Init(void) {
     s_poweron_selftest_active = true;
     s_poweron_selftest_start_ms = sys_tick_1ms;
     s_boot_display_active = false;
+#if defined(PROJECT_TARGET_QS500)
+    s_turn_blink_on = true;
+    s_turn_blink_last_ms = sys_tick_1ms;
+#endif
 #if defined(PROJECT_TARGET_QS500)
     /* QS500 起板阶段：自检先全亮，便于快速确认灯板链路 */
     g_qs500_scan_u4[QS500_GROUP_DA] = 0xFFFFU;
@@ -465,29 +483,43 @@ void App_UI_Logic_Task(void) {
         u4_da |= (QS500_DA_READY_1 | QS500_DA_READY_2);
     }
 
-    /* NY8 灯控状态：
-     * 由主控侧维护命令位，再通过 DAT 周期发给 NY8。
-     */
-    Drv_NY8_Lamp_SetState(
-        g_ny8_lamp_data.left_turn,
-        g_ny8_lamp_data.right_turn,
-        g_ny8_lamp_data.marker_light,
-        s_is_lamp_on,
-        g_ny8_lamp_data.fog_light);
+    /* NY8 灯测状态（左/右转、示廓、雾灯） */
+    if (g_ny8_lamp_data.valid) {
+        bool has_turn_cmd = (g_ny8_lamp_data.left_turn || g_ny8_lamp_data.right_turn);
+        bool turn_visible = true;
 
-    if (g_ny8_lamp_data.left_turn) {
-        u4_da |= QS500_DA_LEFT_TURN;
+        if (has_turn_cmd) {
+            uint32_t now_ms = sys_tick_1ms;
+            uint32_t phase_ms = s_turn_blink_on ? UI_TURN_BLINK_ON_MS : UI_TURN_BLINK_OFF_MS;
+            if ((now_ms - s_turn_blink_last_ms) >= phase_ms) {
+                s_turn_blink_on = !s_turn_blink_on;
+                s_turn_blink_last_ms = now_ms;
+            }
+            turn_visible = s_turn_blink_on;
+        } else {
+            s_turn_blink_on = true;
+            s_turn_blink_last_ms = sys_tick_1ms;
+        }
+
+        if (g_ny8_lamp_data.left_turn && turn_visible) {
+            u4_da |= QS500_DA_LEFT_TURN;
+        }
+        if (g_ny8_lamp_data.right_turn && turn_visible) {
+            u4_da |= QS500_DA_RIGHT_TURN;
+        }
+        if (g_ny8_lamp_data.marker_light) {
+            u4_da |= QS500_DA_MARKER_LIGHT;
+        }
+        if (g_ny8_lamp_data.fog_light) {
+            u4_db |= QS500_DB_FOG_LIGHT;
+        }
+    } else {
+        s_turn_blink_on = true;
+        s_turn_blink_last_ms = sys_tick_1ms;
     }
-    if (g_ny8_lamp_data.right_turn) {
-        u4_da |= QS500_DA_RIGHT_TURN;
-    }
-    if (g_ny8_lamp_data.marker_light) {
-        u4_da |= QS500_DA_MARKER_LIGHT;
-    }
-    if (g_ny8_lamp_data.fog_light) {
-        u4_db |= QS500_DB_FOG_LIGHT;
-    }
-    if (g_ny8_lamp_data.headlight) {
+
+    /* 大灯图标 */
+    if (s_is_lamp_on) {
         u4_da |= QS500_DA_HEADLIGHT;
     }
 

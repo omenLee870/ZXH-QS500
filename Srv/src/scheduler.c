@@ -32,7 +32,7 @@ static Task_t task_list[] = {
     {YXT_Decode_Task,      15,       0},  // 协议解码：15ms解析一次收到的位
 #endif
 #if FEATURE_QS500_NY8_LAMP
-    {Drv_NY8_Lamp_Decode_Task, 10,   0},  // NY8灯控DAT发码缓存更新
+    {Drv_NY8_Lamp_Decode_Task, 10,   0},  // NY8灯测DAT解码
 #endif
     {App_UI_Logic_Task,    50,       0},  // 业务映射：50ms把速度/挡位算成显存位图
 #if (FEATURE_HEADLIGHT_CONTROL && FEATURE_LIGHT_SENSOR_ADC)
