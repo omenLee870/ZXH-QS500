@@ -10,6 +10,7 @@ typedef struct {
     bool right_turn;    // 右转
     bool marker_light;  // 示廓灯
     bool fog_light;     // 雾灯
+    bool headlight;     // 大灯
     bool valid;         // 最近是否收到有效帧
 } NY8Lamp_Data_t;
 

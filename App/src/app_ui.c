@@ -483,10 +483,11 @@ void App_UI_Logic_Task(void) {
         u4_da |= (QS500_DA_READY_1 | QS500_DA_READY_2);
     }
 
-    /* NY8 灯测状态（左/右转、示廓、雾灯） */
+    /* NY8 灯测状态（左/右转、示廓、雾灯、大灯） */
     if (g_ny8_lamp_data.valid) {
         bool has_turn_cmd = (g_ny8_lamp_data.left_turn || g_ny8_lamp_data.right_turn);
         bool turn_visible = true;
+        s_is_lamp_on = g_ny8_lamp_data.headlight;
 
         if (has_turn_cmd) {
             uint32_t now_ms = sys_tick_1ms;
@@ -514,6 +515,7 @@ void App_UI_Logic_Task(void) {
             u4_db |= QS500_DB_FOG_LIGHT;
         }
     } else {
+        s_is_lamp_on = false;
         s_turn_blink_on = true;
         s_turn_blink_last_ms = sys_tick_1ms;
     }
@@ -750,6 +752,10 @@ void Task_DisplayUpdate(void) {
  */
 void App_Headlight_Control_Task(void) {
 #if !(FEATURE_HEADLIGHT_CONTROL && FEATURE_LIGHT_SENSOR_ADC)
+#if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_NY8_LAMP
+    /* QS500：大灯来源改为 NY8 DAT，上层不再从 ADC 链路改写该状态 */
+    return;
+#else
     if (s_is_lamp_on) {
         std_gpio_reset_pin(GPIO_HEADLIGHT_PORT, GPIO_HEADLIGHT_PIN);
         s_is_lamp_on = false;
@@ -758,6 +764,7 @@ void App_Headlight_Control_Task(void) {
 #endif
     }
     return;
+#endif
 #else
     uint32_t v_light = bsp_adc_get_filtered_voltage(); // 获取滤波后的电压 (mV)
     uint32_t current_time = sys_tick_1ms;

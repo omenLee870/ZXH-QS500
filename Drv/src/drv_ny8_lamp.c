@@ -49,7 +49,23 @@
 #ifndef NY8_DAT_FOG_BIT
 #define NY8_DAT_FOG_BIT           (3U)
 #endif
+#ifndef NY8_DAT_HEADLIGHT_BIT
+#define NY8_DAT_HEADLIGHT_BIT     (5U)
+#endif
 #define NY8_FRAME_BITS            (6U)
+#define NY8_FRAME_INVALID_BIT     (4U)
+
+#if (NY8_DAT_LEFT_BIT >= NY8_FRAME_BITS) || (NY8_DAT_RIGHT_BIT >= NY8_FRAME_BITS) || \
+    (NY8_DAT_MARKER_BIT >= NY8_FRAME_BITS) || (NY8_DAT_FOG_BIT >= NY8_FRAME_BITS) || \
+    (NY8_DAT_HEADLIGHT_BIT >= NY8_FRAME_BITS)
+#error "NY8 lamp bit mapping out of range (valid: 0..5)"
+#endif
+
+#if (NY8_DAT_LEFT_BIT == NY8_FRAME_INVALID_BIT) || (NY8_DAT_RIGHT_BIT == NY8_FRAME_INVALID_BIT) || \
+    (NY8_DAT_MARKER_BIT == NY8_FRAME_INVALID_BIT) || (NY8_DAT_FOG_BIT == NY8_FRAME_INVALID_BIT) || \
+    (NY8_DAT_HEADLIGHT_BIT == NY8_FRAME_INVALID_BIT)
+#error "NY8 bit4 is invalid/reserved and cannot be used for lamp mapping"
+#endif
 #endif
 
 #if FEATURE_QS500_NY8_LAMP
@@ -210,6 +226,7 @@ void Drv_NY8_Lamp_Decode_Task(void)
             g_ny8_lamp_data.right_turn = NY8_DAT_BitToBool(frame_v, NY8_DAT_RIGHT_BIT);
             g_ny8_lamp_data.marker_light = NY8_DAT_BitToBool(frame_v, NY8_DAT_MARKER_BIT);
             g_ny8_lamp_data.fog_light = NY8_DAT_BitToBool(frame_v, NY8_DAT_FOG_BIT);
+            g_ny8_lamp_data.headlight = NY8_DAT_BitToBool(frame_v, NY8_DAT_HEADLIGHT_BIT);
             g_ny8_lamp_data.valid = true;
             s_ny8_core.last_update_ms = now_ms;
         }
@@ -221,6 +238,7 @@ void Drv_NY8_Lamp_Decode_Task(void)
         g_ny8_lamp_data.right_turn = false;
         g_ny8_lamp_data.marker_light = false;
         g_ny8_lamp_data.fog_light = false;
+        g_ny8_lamp_data.headlight = false;
         s_ny8_core.stable_cnt = 0U;
     }
 #else

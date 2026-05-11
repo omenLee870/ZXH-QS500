@@ -98,11 +98,16 @@
 #define NY8_BIT_LONG_MAX_TICKS          (7U)
 #define NY8_DAT_TIMEOUT_MS              (300U)  /* 超时判离线 */
 #define NY8_DAT_ACTIVE_HIGH             (1U)    /* bit=1 对应高电平 */
-/* 默认位映射（后续按实测可直接改这4个宏） */
+/* 默认位映射（后续按实测可直接改这些宏）
+ * 说明：
+ * 1) 帧位序为 bit5..bit0（先发 bit5）
+ * 2) bit4 为协议保留无效位，业务映射不要使用 bit4
+ */
 #define NY8_DAT_LEFT_BIT                (0U)
 #define NY8_DAT_RIGHT_BIT               (1U)
 #define NY8_DAT_MARKER_BIT              (2U)
 #define NY8_DAT_FOG_BIT                 (3U)
+#define NY8_DAT_HEADLIGHT_BIT           (5U)
 
 /* 扫描组供电控制（待第二阶段驱动适配）
  * QS500 扫描路径与 TLGX 不同，第一阶段先关闭 GPIO 扫描控制。
