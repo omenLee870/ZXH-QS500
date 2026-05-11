@@ -1,16 +1,16 @@
-# QS500 开发计划（基于 V1.0 原理图）
+# QS500 开发计划（基于 V1.1 原理图）
 
 ## 1. 输入资料
 
 资料目录：
 
 - `E:/zhongxinhui/project/qs500/main_qs500.epro2`
-- `E:/zhongxinhui/project/qs500/Netlist_ZXH-QS500YB-V1.0_2026-05-08.tel`
-- `E:/zhongxinhui/project/qs500/SCH_ZXH-QS500YB-V1.0_2026-05-06.pdf`
+- `E:/zhongxinhui/project/qs500/Netlist_ZXH-QS500YB-V1.1_2026-05-09.tel`
+- `E:/zhongxinhui/project/qs500/SCH_ZXH-QS500YB-V1.1_2026-05-09.pdf`
 - `E:/zhongxinhui/project/qs500/BOM_ZXH-QS500YB-V1.0_ZXH-QS500YB-V1.0_2026-05-08.xlsx`
 - `E:/zhongxinhui/project/qs500/HED-CIU32F003W5S6TU (1).pdf`
 
-## 2. 已提取的硬件事实（V1）
+## 2. 已提取的硬件事实（V1.1）
 
 ### 2.1 MCU 与关键芯片
 
@@ -25,26 +25,26 @@
 - BOM 中 `U3` 的注释为 `PY32F002BF15P`，但你提供的手册是 `CIU32F003`。
 - 该点必须在量产固件前确认，避免后期换库返工。
 
-### 2.2 U3 引脚-网络映射（来自网表 + 原理图引脚标注）
+### 2.2 U3 引脚-网络映射（来自 V1.1 网表）
 
 - `PA5  -> SDI`
 - `PA6  -> MCU-XW`
 - `PA7  -> MCU-S`
 - `PC0  -> NRST`
-- `PC1  -> LE`
-- `PB7  -> CLK`
+- `PC1  -> DYQH`
+- `PB7  -> DAT`
 - `PB6  -> SWD`
 - `PB5  -> MCU-YXT`
 - `PB4  -> SDA`
 - `PB3  -> SCL`
-- `PB2  -> DYSZ`
+- `PB2  -> DYSZ`（V1.1 中相关信号名更新为 `DYQH`）
 - `PB1  -> MCU-ACC`
 - `PB0  -> MCU-ACCJC`
 - `PA0  -> NRSTPD`
-- `PA1  -> MCU-ZD`
+- `PA1  -> （V1.1 网表中 MCU-ZD 已移除/未使用）`
 - `PA2  -> SWC`
-- `PA3  -> SIF`
-- `PA4  -> DAT`
+- `PA3  -> CLK`
+- `PA4  -> LE`
 
 ### 2.3 对显示架构的影响
 
@@ -52,6 +52,7 @@
 - QS500 网表显示：`DA/DB/DC` 经过 `Q5/Q6/Q7` 管级，控制源与 `SM16306` 输出网络（`OUT3-13/14/15` 路径）关联，不是当前代码中的“MCU 直接扫描口”模式。
 - 这是架构级差异，需要在软件里做适配。
 - `OE` 为低有效（来自 SM16306S 手册），且与 `NRST/PC0` 经 `R44` 复用；软件侧需按此约束处理。
+- V1.1 里 `CLK/LE` 已从旧映射切换到 `PA3/PA4`，固件需同步调整目标配置。
 
 ## 3. 与现有代码的差异
 

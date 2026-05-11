@@ -3,6 +3,9 @@
 #if FEATURE_YXT_COMM
 #include "yxt_proto.h"
 #endif
+#if FEATURE_QS500_NY8_LAMP
+#include "drv_ny8_lamp.h"
+#endif
 
 // 全局系统 Tick (单位: 1ms)
 volatile uint32_t sys_tick_1ms = 0;
@@ -58,6 +61,9 @@ void TIM1_BRK_UP_TRG_COM_IRQHandler(void)
         // --- YXT 采样处理 ---
 #if FEATURE_YXT_COMM
         YXT_Sampling_Handler();
+#endif
+#if FEATURE_QS500_NY8_LAMP
+        Drv_NY8_Lamp_Sampling_Handler();
 #endif
     }
 }

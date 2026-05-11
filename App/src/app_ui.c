@@ -1,5 +1,6 @@
 #include "app_ui.h"
 #include "yxt_proto.h"
+#include "drv_ny8_lamp.h"
 #include "drv_sm16306.h"
 #include "bsp_gpio.h"
 #include "bsp_adc.h"
@@ -79,6 +80,8 @@
 #define QS500_DB_RESERVED_3     QS500_U4_OUT(15)  /* 预留3 */
 #define QS500_DC_TCS            QS500_U4_OUT(14)  /* TCS */
 #define QS500_DC_KMH            QS500_U4_OUT(15)  /* KM/H */
+/* 第4页雾灯输入先映射到 LED1 预留2 位（后续可按实板调整） */
+#define QS500_DB_FOG_LIGHT      QS500_DB_RESERVED_2
 
 /* --- LED2（U2） --- */
 #define QS500_DA_UV_ICON        QS500_U2_OUT(0)   /* 欠压灯 */
@@ -462,8 +465,29 @@ void App_UI_Logic_Task(void) {
         u4_da |= (QS500_DA_READY_1 | QS500_DA_READY_2);
     }
 
-    /* 大灯图标 */
-    if (s_is_lamp_on) {
+    /* NY8 灯控状态：
+     * 由主控侧维护命令位，再通过 DAT 周期发给 NY8。
+     */
+    Drv_NY8_Lamp_SetState(
+        g_ny8_lamp_data.left_turn,
+        g_ny8_lamp_data.right_turn,
+        g_ny8_lamp_data.marker_light,
+        s_is_lamp_on,
+        g_ny8_lamp_data.fog_light);
+
+    if (g_ny8_lamp_data.left_turn) {
+        u4_da |= QS500_DA_LEFT_TURN;
+    }
+    if (g_ny8_lamp_data.right_turn) {
+        u4_da |= QS500_DA_RIGHT_TURN;
+    }
+    if (g_ny8_lamp_data.marker_light) {
+        u4_da |= QS500_DA_MARKER_LIGHT;
+    }
+    if (g_ny8_lamp_data.fog_light) {
+        u4_db |= QS500_DB_FOG_LIGHT;
+    }
+    if (g_ny8_lamp_data.headlight) {
         u4_da |= QS500_DA_HEADLIGHT;
     }
 

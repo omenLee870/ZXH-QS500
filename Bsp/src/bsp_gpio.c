@@ -68,6 +68,16 @@ void BSP_GPIO_Init(void)
     gpio_init.pull        = GPIO_PULLUP;       // 开启上拉防止悬空干扰 
     std_gpio_init(GPIO_YXT_PORT, &gpio_init);
 
+#if FEATURE_QS500_NY8_LAMP
+    // 初始化 NY8 灯控 DAT 输出引脚（主控发码给 NY8）
+    gpio_init.pin         = GPIO_NY8_DAT_PIN;
+    gpio_init.mode        = GPIO_MODE_OUTPUT;
+    gpio_init.output_type = GPIO_OUTPUT_PUSHPULL;
+    gpio_init.pull        = GPIO_NOPULL;
+    std_gpio_init(GPIO_NY8_DAT_PORT, &gpio_init);
+    std_gpio_reset_pin(GPIO_NY8_DAT_PORT, GPIO_NY8_DAT_PIN); // 默认空闲低
+#endif
+
     // 初始化光敏采样引脚（可选）
 #if FEATURE_LIGHT_SENSOR_ADC
     gpio_init.pin         = GPIO_ADC_PIN;

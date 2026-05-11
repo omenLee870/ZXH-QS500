@@ -42,6 +42,9 @@
 #ifndef FEATURE_SM_OE_GPIO
 #define FEATURE_SM_OE_GPIO (1U)
 #endif
+#ifndef FEATURE_QS500_NY8_LAMP
+#define FEATURE_QS500_NY8_LAMP (0U)
+#endif
 
 /* 可选：是否启用 GPIO 扫描组选通（TLGX=1，QS500 初期可设为0） */
 #ifndef FEATURE_GPIO_SCAN
@@ -79,6 +82,14 @@
 #endif
 #ifndef ADC_LIGHT_CH
 #error "ADC_LIGHT_CH is not defined in target config."
+#endif
+#if FEATURE_QS500_NY8_LAMP
+    #ifndef GPIO_NY8_DAT_PORT
+    #error "GPIO_NY8_DAT_PORT is required when FEATURE_QS500_NY8_LAMP=1."
+    #endif
+    #ifndef GPIO_NY8_DAT_PIN
+    #error "GPIO_NY8_DAT_PIN is required when FEATURE_QS500_NY8_LAMP=1."
+    #endif
 #endif
 
 /* 函数声明 */

@@ -3,7 +3,7 @@
 
 /* =========================
  * QS500 仪表产品配置（第一阶段：配置层起板）
- * 来源：QS500 网表 + 原理图 V1.0
+ * 来源：QS500 网表 + 原理图 V1.1
  * 说明：已确认映射先落地；未确认项先占位并关闭相关功能。
  * ========================= */
 
@@ -40,21 +40,21 @@
 #define SOC_LEVEL_5_LIMIT               (100U)
 
 /* --- 引脚映射配置 --- */
-/* SM16306（已确认）
+/* SM16306（V1.1 已确认）
  * SDI -> PA5
- * CLK -> PB7
- * LE  -> PC1
+ * CLK -> PA3
+ * LE  -> PA4
  * OE  -> 低有效，且与 NRST/PC0 通过 R44 复用
  */
-#define GPIO_SM_PORT_A                  GPIOB
+#define GPIO_SM_PORT_A                  GPIOA
 #define GPIO_SM_PORT_B                  GPIOA
-#define PIN_SM_CLK                      GPIO_PIN_7  /* PB7 */
-#define PIN_SM_LE                       GPIO_PIN_1  /* PC1: 由 GPIO_SM_LE_PORT 指定端口 */
+#define PIN_SM_CLK                      GPIO_PIN_3  /* PA3 */
+#define PIN_SM_LE                       GPIO_PIN_4  /* PA4 */
 #define PIN_SM_SDI                      GPIO_PIN_5  /* PA5 */
 #define PIN_SM_OE                       GPIO_PIN_0  /* PC0/NRST 复用位 */
 
-#define GPIO_SM_CLK_PORT                GPIOB
-#define GPIO_SM_LE_PORT                 GPIOC
+#define GPIO_SM_CLK_PORT                GPIOA
+#define GPIO_SM_LE_PORT                 GPIOA
 #define GPIO_SM_SDI_PORT                GPIOA
 #define GPIO_SM_OE_PORT                 GPIOC
 /* 说明：
@@ -78,6 +78,26 @@
 #define GPIO_YXT_PIN                    GPIO_PIN_5
 /* QS500 实板链路按非反相处理 */
 #define YXT_INPUT_INVERTED              (0U)
+
+/* NY8A051H 灯控 DAT（主控->NY8） */
+#define FEATURE_QS500_NY8_LAMP          (1U)
+#define GPIO_NY8_DAT_PORT               GPIOB
+#define GPIO_NY8_DAT_PIN                GPIO_PIN_7
+/* DAT 发码时序（100us中断节拍） */
+#define NY8_SYNC_LOW_TICKS              (50U)   /* 5ms 低 */
+#define NY8_SYNC_HIGH_TICKS             (3U)    /* 250us 高（100us粒度近似） */
+#define NY8_BIT0_LOW_TICKS              (5U)    /* bit0: 500us 低 */
+#define NY8_BIT0_HIGH_TICKS             (3U)    /* bit0: 250us 高 */
+#define NY8_BIT1_LOW_TICKS              (3U)    /* bit1: 250us 低 */
+#define NY8_BIT1_HIGH_TICKS             (5U)    /* bit1: 500us 高 */
+/* DAT 位语义（6位：bit5..bit0；bit4无效固定0） */
+#define NY8_CMD_LEFT_BIT                (0U)    /* PB3 */
+#define NY8_CMD_RIGHT_BIT               (1U)    /* PB0 */
+#define NY8_CMD_MARKER_BIT              (2U)    /* PB1 */
+#define NY8_CMD_FOG_BIT                 (3U)    /* PB5 */
+#define NY8_CMD_HEADLIGHT_BIT           (5U)    /* PB4 */
+#define NY8_CMD_UNUSED_BIT              (4U)    /* 无效位，固定0 */
+#define NY8_CMD_ACTIVE_HIGH             (1U)    /* 1=对应NY8输出高电平 */
 
 /* 扫描组供电控制（待第二阶段驱动适配）
  * QS500 扫描路径与 TLGX 不同，第一阶段先关闭 GPIO 扫描控制。

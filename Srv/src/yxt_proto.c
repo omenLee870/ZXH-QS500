@@ -42,6 +42,7 @@
 #define YXT_SPEED_DEN             (C_YXT_SPEED + R_YXT_SPEED_SET - 9U)
 #define YXT_DEVICE_CODE_VALUE     (0x61U)
 
+
 // 2. SOC 电量格划分区间 (0-100%)
 #ifndef SOC_LEVEL_1_LIMIT
 #define SOC_LEVEL_1_LIMIT              (20U)   // 第一格临界点
