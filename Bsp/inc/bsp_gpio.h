@@ -1,10 +1,17 @@
+/**
+ * @file bsp_gpio.h
+ * @brief BSP GPIO 配置检查与初始化接口。
+ * @note 本头文件依赖 sys_config.h 中选中的 target_xxx.h，编译期检查目标板必须提供的引脚宏。
+ */
 #ifndef __BSP_GPIO_H
 #define __BSP_GPIO_H
 
 #include "ciu32f003_std.h"
 #include "sys_config.h"
 
-/* 产品配置完整性检查（由 target_xxx.h 提供） */
+/* 产品配置完整性检查（由 target_xxx.h 提供）。
+ * 如果新增目标板遗漏关键引脚定义，会在编译期直接报错，避免运行期才发现外设不可用。
+ */
 #ifndef GPIO_SM_PORT_A
 #error "GPIO_SM_PORT_A is not defined in target config."
 #endif
@@ -24,7 +31,9 @@
 #error "PIN_SM_OE is not defined in target config."
 #endif
 
-/* 可选：将 SM16306 的各引脚独立到不同端口（未定义时回退到旧方案） */
+/* 可选：将 SM16306 的各引脚独立到不同端口（未定义时回退到旧方案）。
+ * 老项目通常按 GPIO_SM_PORT_A/GPIO_SM_PORT_B 分组；新板型可单独指定 CLK/LE/SDI/OE 端口。
+ */
 #ifndef GPIO_SM_CLK_PORT
 #define GPIO_SM_CLK_PORT GPIO_SM_PORT_A
 #endif
@@ -38,7 +47,7 @@
 #define GPIO_SM_OE_PORT  GPIO_SM_PORT_A
 #endif
 
-/* 可选：部分板型 OE 非 MCU 直控，可关闭 GPIO 控制 */
+/* 可选：部分板型 OE 非 MCU 直控，可关闭 GPIO 控制。 */
 #ifndef FEATURE_SM_OE_GPIO
 #define FEATURE_SM_OE_GPIO (1U)
 #endif
@@ -49,7 +58,9 @@
 #define FEATURE_QS500_NFC_WS1850 (0U)
 #endif
 
-/* 可选：是否启用 GPIO 扫描组选通（TLGX=1，QS500 初期可设为0） */
+/* 可选：是否启用 GPIO 扫描组选通（TLGX=1，QS500 初期可设为0）。
+ * 关闭后，显示扫描组选通可以由其它硬件路径或驱动输出位完成。
+ */
 #ifndef FEATURE_GPIO_SCAN
 #define FEATURE_GPIO_SCAN (1U)
 #endif
@@ -116,6 +127,9 @@
 #endif
 
 /* 函数声明 */
+/**
+ * @brief 初始化工程所需 GPIO 引脚。
+ */
 void BSP_GPIO_Init(void);
 
 #endif

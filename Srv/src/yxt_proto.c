@@ -1,12 +1,22 @@
+/**
+ * @file yxt_proto.c
+ * @brief 一线通 YXT 协议采样、收帧和业务数据解析。
+ *
+ * 该模块分两段工作：
+ * 1. YXT_Sampling_Handler() 在 100us 中断中运行，只做边沿计数、同步低电平识别和位缓存。
+ * 2. YXT_Decode_Task() 在调度器任务中运行，按目标协议解析完整帧并更新 g_yxt_data。
+ */
 #include "yxt_proto.h"
 #include "sys_config.h"
 #include "bsp_gpio.h"
 #include "error_state.h"
 
+/* 通信超过该时间没有有效帧，则认为 YXT 离线并上报 E1。 */
 #ifndef YXT_COMM_TIMEOUT_MS
 #define YXT_COMM_TIMEOUT_MS            (3000U)
 #endif
 
+/* 离线后需要连续收到多少帧有效数据，才解除 E1 并恢复在线状态。 */
 #ifndef YXT_COMM_RECOVER_VALID_FRAMES
 #define YXT_COMM_RECOVER_VALID_FRAMES  (3U)
 #endif
@@ -14,77 +24,82 @@
 #define YXT_INPUT_INVERTED             (1U)
 #endif
 
-// 1. 速度换算系数 (对应你代码中的 C_YXT_SPEED，用于霍尔脉冲模式)
+/* 速度换算系数，用于霍尔脉冲模式；调大显示速度变慢，调小显示速度变快。 */
 #ifndef C_YXT_SPEED
-#define C_YXT_SPEED        18  // 基础比例系数，调大则显示速度变慢，调小则变快
+#define C_YXT_SPEED        18
 #endif
 
 #ifndef R_YXT_SPEED_SET
-#define R_YXT_SPEED_SET    9// 额外修正值，调大则显示速度变慢，调小则变快 (根据实际测试微调)
+#define R_YXT_SPEED_SET    9
 #endif
 
+/* 不同一线通协议的帧长度不同，但统一为：1 个起始位 + N 个数据字节。 */
 #if (YXT_PROTOCOL_SELECT == YXT_PROTOCOL_Y34B_20221224)
-#define YXT_FRAME_DATA_BYTES      13U    // DATA0 ~ DATA12
+#define YXT_FRAME_DATA_BYTES      13U
 #define YXT_FRAME_TOTAL_BITS      (1U + (YXT_FRAME_DATA_BYTES * 8U))
 #define YXT_CHECKSUM_INDEX        12U
-#define YXT_CHECKSUM_XOR_BYTES    12U    // DATA0 ~ DATA11
+#define YXT_CHECKSUM_XOR_BYTES    12U
 #elif (YXT_PROTOCOL_SELECT == YXT_PROTOCOL_SHARE_V11) || \
       (YXT_PROTOCOL_SELECT == YXT_PROTOCOL_YADEA_V10)
-#define YXT_FRAME_DATA_BYTES      12U    // DATA0 ~ DATA11
+#define YXT_FRAME_DATA_BYTES      12U
 #define YXT_FRAME_TOTAL_BITS      (1U + (YXT_FRAME_DATA_BYTES * 8U))
 #define YXT_CHECKSUM_INDEX        11U
-#define YXT_CHECKSUM_XOR_BYTES    11U    // DATA0 ~ DATA10
+#define YXT_CHECKSUM_XOR_BYTES    11U
 #else
 #error "Unsupported YXT protocol selection. Please check YXT_PROTOCOL_SELECT."
 #endif
 
+/* 缓冲区按最大协议帧 13 字节分配，12 字节协议只使用前 12 字节。 */
 #define YXT_FRAME_BUFFER_BYTES    13U
+/* 霍尔计数模式速度换算分母，保留历史项目中的校准公式。 */
 #define YXT_SPEED_DEN             (C_YXT_SPEED + R_YXT_SPEED_SET - 9U)
+/* 部分协议使用的设备码/帧标识。 */
 #define YXT_DEVICE_CODE_VALUE     (0x61U)
 
 
-// 2. SOC 电量格划分区间 (0-100%)
+/* SOC 电量格划分区间，输入为控制器上报的 0-100% 原始百分比。 */
 #ifndef SOC_LEVEL_1_LIMIT
-#define SOC_LEVEL_1_LIMIT              (20U)   // 第一格临界点
+#define SOC_LEVEL_1_LIMIT              (20U)
 #endif
 #ifndef SOC_LEVEL_2_LIMIT
-#define SOC_LEVEL_2_LIMIT              (40U)   // 第二格临界点
+#define SOC_LEVEL_2_LIMIT              (40U)
 #endif
 #ifndef SOC_LEVEL_3_LIMIT
-#define SOC_LEVEL_3_LIMIT              (60U)   // 第三格临界点
+#define SOC_LEVEL_3_LIMIT              (60U)
 #endif
 #ifndef SOC_LEVEL_4_LIMIT
-#define SOC_LEVEL_4_LIMIT              (80U)   // 第四格临界点
+#define SOC_LEVEL_4_LIMIT              (80U)
 #endif
 #ifndef SOC_LEVEL_5_LIMIT
-#define SOC_LEVEL_5_LIMIT              (100U)  // 第五格临界点
+#define SOC_LEVEL_5_LIMIT              (100U)
 #endif
 
+/* 速度显示限幅，当前各档默认不限制，保留按档限速的配置入口。 */
 #define SPEED_NO_LIMIT 99
-#define SPEED_VALUE_MAX_LEVEL_NULL    SPEED_NO_LIMIT //无三速控制器
-#define SPEED_VALUE_MAX_LEVEL_1    SPEED_NO_LIMIT // 1档限速
-#define SPEED_VALUE_MAX_LEVEL_2    SPEED_NO_LIMIT // 2档限速
-#define SPEED_VALUE_MAX_LEVEL_3    SPEED_NO_LIMIT // 3档限速
-#define SPEED_VALUE_MAX_LEVEL_4    SPEED_NO_LIMIT // 4档限速
+#define SPEED_VALUE_MAX_LEVEL_NULL    SPEED_NO_LIMIT
+#define SPEED_VALUE_MAX_LEVEL_1    SPEED_NO_LIMIT
+#define SPEED_VALUE_MAX_LEVEL_2    SPEED_NO_LIMIT
+#define SPEED_VALUE_MAX_LEVEL_3    SPEED_NO_LIMIT
+#define SPEED_VALUE_MAX_LEVEL_4    SPEED_NO_LIMIT
 
 /* --- 滤波与消抖宏参数 (可根据实际手感微调) --- */
 #ifndef SPEED_FILTER_ALPHA
-#define SPEED_FILTER_ALPHA            (5U)    // 速度滤波系数 (1-7，值越小越平滑但响应越慢)
+#define SPEED_FILTER_ALPHA            (5U)
 #endif
 #ifndef SPEED_ZERO_LOCK_X100
-#define SPEED_ZERO_LOCK_X100          (60U)   // 低速归零阈值(0.60km/h)
+#define SPEED_ZERO_LOCK_X100          (60U)
 #endif
 #ifndef SPEED_ZERO_CONFIRM_COUNT
-#define SPEED_ZERO_CONFIRM_COUNT      (3U)    // 连续满足低速条件后强制归零
+#define SPEED_ZERO_CONFIRM_COUNT      (3U)
 #endif
 #ifndef SOC_FILTER_INIT_COUNT
-#define SOC_FILTER_INIT_COUNT         (3U)    // 上电初期SOC快速确认帧数
+#define SOC_FILTER_INIT_COUNT         (3U)
 #endif
 #ifndef SOC_FILTER_COUNT
-#define SOC_FILTER_COUNT              (15U)   // 电量消抖帧数 (连续收到15帧相同的电量等级才跳变）
+#define SOC_FILTER_COUNT              (15U)
 #endif
 #ifndef SOC_DISPLAY_HYSTERESIS_PCT
-#define SOC_DISPLAY_HYSTERESIS_PCT    (1U)    // SOC显示滞回区间（单位%）
+#define SOC_DISPLAY_HYSTERESIS_PCT    (1U)
 #endif
 
 /* g_yxt_data.soc 输出给 UI 的显示状态，不再只是 0-5 格。
@@ -104,30 +119,42 @@
 #define SOC_STATE_61_80_FOUR_BAR      5U
 #define SOC_STATE_GT80_FIVE_BAR       6U
 
+/* 协议采样/解码核心状态。
+ * 中断只写 step/计数/buf/frame_ready，调度任务在 frame_ready 后解析 buf。
+ */
 static struct {
-    uint8_t  step;
-    uint16_t low_cnt;
-    uint16_t high_cnt;
-    uint16_t timeout_cnt;
-    uint8_t  buf[YXT_FRAME_BUFFER_BYTES];
-    bool     frame_ready;
-    bool     old_level;
+    uint8_t  step;                     /* 当前接收到第几个 bit，1 为起始位。 */
+    uint16_t low_cnt;                  /* 当前低电平持续时间，单位为 100us 采样 tick。 */
+    uint16_t high_cnt;                 /* 当前高电平持续时间，单位为 100us 采样 tick。 */
+    uint16_t timeout_cnt;              /* 无有效边沿超时计数，用于丢弃半帧。 */
+    uint8_t  buf[YXT_FRAME_BUFFER_BYTES]; /* 收到的 DATA 字节缓存。 */
+    bool     frame_ready;              /* 一帧接收完成标志，由任务侧消费并清零。 */
+    bool     old_level;                /* 上一次采样电平，用于检测上升沿/下降沿。 */
 
-    // --- 新增滤波变量 ---
-    uint32_t speed_filtered_x100;  // 内部维持 100 倍精度的速度缓存
-    uint8_t  speed_zero_cnt;       // 低速归零确认计数器
-    bool     soc_inited;           // SOC是否已完成首次有效确认
+    uint32_t speed_filtered_x100;      /* 100 倍精度速度滤波缓存，单位 0.01km/h。 */
+    uint8_t  speed_zero_cnt;           /* 低速归零确认计数器。 */
+    bool     soc_inited;               /* SOC 是否已完成首次有效确认。 */
 } s_yxt_core = {0};
 
+/* 一线通输出给 UI/业务层的全局数据。 */
 YXT_Data_t g_yxt_data = {0};
+/* 当前仪表错误状态，YXT 离线时置为 E1。 */
 volatile DashErrorState_t g_dash_error_state = DASH_ERR_NONE;
+/* 通信监控状态：记录初始化、最后有效帧时间和恢复防抖帧数。 */
 static bool s_yxt_comm_monitor_inited = false;
 static uint32_t s_yxt_last_valid_ms = 0;
 static uint8_t s_yxt_recover_valid_cnt = 0;
+/* 系统毫秒节拍，由调度任务用于判断通信超时。 */
 extern volatile uint32_t sys_tick_1ms;
 
+/**
+ * @brief 更新一线通通信在线/超时状态。
+ *
+ * 该函数每次解码任务运行时都会调用，即使当前还没有收到完整帧，也会检查超时。
+ */
 static void YXT_Update_Comm_State(uint32_t now_ms) {
     if (!s_yxt_comm_monitor_inited) {
+        /* 首次进入时建立监控基准，避免上电瞬间直接报离线。 */
         s_yxt_comm_monitor_inited = true;
         s_yxt_last_valid_ms = now_ms;
         g_yxt_data.is_online = true;
@@ -135,6 +162,7 @@ static void YXT_Update_Comm_State(uint32_t now_ms) {
         return;
     }
 
+    /* 超过设定时间没有有效帧，认为控制器通信丢失，UI 将显示 E1。 */
     if ((now_ms - s_yxt_last_valid_ms) > YXT_COMM_TIMEOUT_MS) {
         g_yxt_data.is_online = false;
         g_dash_error_state = DASH_ERR_E1_YXT_OFFLINE;
@@ -142,12 +170,23 @@ static void YXT_Update_Comm_State(uint32_t now_ms) {
     }
 }
 
+/**
+ * @brief 处理无效帧。
+ *
+ * 离线恢复过程中只要出现无效帧，就重新累计连续有效帧数量。
+ */
 static void YXT_On_Invalid_Frame(void) {
     if (g_dash_error_state == DASH_ERR_E1_YXT_OFFLINE) {
         s_yxt_recover_valid_cnt = 0;
     }
 }
 
+/**
+ * @brief 处理有效帧并维护离线恢复防抖。
+ *
+ * 正常在线时，一帧有效数据即可刷新在线状态；已经报 E1 后，
+ * 必须连续收到 YXT_COMM_RECOVER_VALID_FRAMES 帧有效数据才解除故障。
+ */
 static void YXT_On_Valid_Frame(uint32_t now_ms) {
     s_yxt_last_valid_ms = now_ms;
     if (g_dash_error_state == DASH_ERR_E1_YXT_OFFLINE) {
@@ -169,6 +208,11 @@ static void YXT_On_Valid_Frame(uint32_t now_ms) {
     }
 }
 
+/**
+ * @brief 根据当前档位对显示速度做上限保护。
+ *
+ * 当前默认各档上限都是 SPEED_NO_LIMIT，该函数保留项目后续按档限速的统一入口。
+ */
 static void YXT_Apply_Speed_Limit_By_Gear(void) {
     if (g_yxt_data.gear >= 4U) {
         if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_4) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_4;
@@ -181,6 +225,11 @@ static void YXT_Apply_Speed_Limit_By_Gear(void) {
     }
 }
 
+/**
+ * @brief 解析多个协议版本共用的状态位。
+ *
+ * 当前三个协议版本对 P 档、欠压、巡航、故障、刹车等状态位使用同一组 DATA 字节。
+ */
 static void YXT_Parse_Common_Status(void) {
     g_yxt_data.is_parking = (s_yxt_core.buf[2] >> 1) & 0x01;
     g_yxt_data.is_under_vol = (s_yxt_core.buf[3] >> 3) & 0x01;
@@ -193,15 +242,17 @@ static void YXT_Parse_Common_Status(void) {
 
 /**
  * @brief 速度一阶低通滤波算法
- * 核心公式：$V_{out} = \frac{V_{out} \times (8 - \alpha) + V_{new} \times \alpha}{8}$
+ *
+ * 内部用 100 倍精度保存速度，避免小数部分在多次滤波中被过早截断。
+ * 核心公式：Vout = (Vout * (8 - alpha) + Vnew * alpha) / 8。
  */
 static uint8_t Apply_Speed_Filter(uint32_t new_speed_x100) {
-    // 采用位移代替除法提高效率；右移前 +4 做四舍五入，减少滤波截断偏差
+    /* 采用位移代替除法；右移前 +4 做四舍五入，减少滤波截断偏差。 */
     uint32_t filt_sum = s_yxt_core.speed_filtered_x100 * (8U - SPEED_FILTER_ALPHA)
                       + new_speed_x100 * SPEED_FILTER_ALPHA;
     s_yxt_core.speed_filtered_x100 = (filt_sum + 4U) >> 3;
 
-    // 低速归零：避免向上取整和滤波残留导致停住后显示 1km/h
+    /* 低速归零：避免向上取整和滤波残留导致停车后仍显示 1km/h。 */
     if ((new_speed_x100 <= SPEED_ZERO_LOCK_X100) &&
         (s_yxt_core.speed_filtered_x100 <= SPEED_ZERO_LOCK_X100)) {
         if (s_yxt_core.speed_zero_cnt < SPEED_ZERO_CONFIRM_COUNT) {
@@ -215,13 +266,16 @@ static uint8_t Apply_Speed_Filter(uint32_t new_speed_x100) {
         s_yxt_core.speed_zero_cnt = 0U;
     }
     
-    // 滤波后按 0.01km/h 向上取整显示为整数 km/h
+    /* 滤波后按 0.01km/h 向上取整显示为整数 km/h。 */
     return (uint8_t)((s_yxt_core.speed_filtered_x100 + 99U) / 100U);
 }
 
+/**
+ * @brief 将原始 SOC 百分比映射为 UI 显示状态。
+ */
 static uint8_t Map_SOC_To_Display_State(uint8_t raw_soc_percent)
 {
-    // 边界处理：80/60/40 归到低一档，20 和 15 归到第一格常亮，10 归到第一格+油壶常亮。
+    /* 边界处理：80/60/40 归到低一档，20 和 15 归到第一格常亮。 */
     if (raw_soc_percent > SOC_LEVEL_4_LIMIT) return SOC_STATE_GT80_FIVE_BAR;
     if (raw_soc_percent > SOC_LEVEL_3_LIMIT) return SOC_STATE_61_80_FOUR_BAR;
     if (raw_soc_percent > SOC_LEVEL_2_LIMIT) return SOC_STATE_41_60_THREE_BAR;
@@ -232,20 +286,25 @@ static uint8_t Map_SOC_To_Display_State(uint8_t raw_soc_percent)
 }
 
 /**
- * @brief SOC直接显示（仅做小滞回防边界抖动）
+ * @brief SOC 直接显示，带小滞回防止边界抖动。
+ *
+ * 当前状态如果仍处在滞回窗口内，就保持原显示状态；
+ * 只有离开窗口后才重新映射，避免 SOC 在临界点附近频繁跳格。
  */
 static uint8_t Apply_SOC_Display(uint8_t raw_soc_percent)
 {
     const uint8_t h = (SOC_DISPLAY_HYSTERESIS_PCT > 9U) ? 9U : SOC_DISPLAY_HYSTERESIS_PCT;
 
     if (!s_yxt_core.soc_inited) {
+        /* 首帧 SOC 直接建立显示状态，避免上电后长时间空白。 */
         s_yxt_core.soc_inited = true;
         g_yxt_data.soc = Map_SOC_To_Display_State(raw_soc_percent);
         return g_yxt_data.soc;
     }
- 
+
     switch (g_yxt_data.soc) {
         case SOC_STATE_LT10_BLINK:
+            /* 低于 10% 的闪烁区，需要超过 10%+滞回后才退出。 */
             if (raw_soc_percent < (uint8_t)(10U + h)) return g_yxt_data.soc;
             break;
         case SOC_STATE_10_14_OIL_ON:
@@ -279,22 +338,33 @@ static uint8_t Apply_SOC_Display(uint8_t raw_soc_percent)
     return g_yxt_data.soc;
 }
 
+/**
+ * @brief 一线通 100us 采样处理。
+ *
+ * 该函数运行在定时器中断中，只做确定性很强的轻量工作：
+ * - 读取当前电平并处理硬件反相。
+ * - 统计高/低电平持续 tick。
+ * - 通过长低电平识别同步起点。
+ * - 在下降沿比较高低电平宽度，得到当前 bit 值并写入帧缓存。
+ */
 void YXT_Sampling_Handler(void) {
     bool cur_level;
 #if (YXT_INPUT_INVERTED != 0U)
-    // 输入硬件反相时，软件侧翻转
+    /* 输入硬件反相时，软件侧翻转。 */
     cur_level = !std_gpio_get_input_pin(GPIO_YXT_PORT, GPIO_YXT_PIN);
 #else
-    // 输入硬件不反相，直接采样
+    /* 输入硬件不反相，直接采样。 */
     cur_level = std_gpio_get_input_pin(GPIO_YXT_PORT, GPIO_YXT_PIN);
 #endif
     
+    /* 长时间没有有效边沿时丢弃当前半帧，等待下一次同步低电平。 */
     if (++s_yxt_core.timeout_cnt > 500) {
         s_yxt_core.step = 0;
         s_yxt_core.timeout_cnt = 0;
     }
 
     if (cur_level == s_yxt_core.old_level) {
+        /* 电平未变化，持续累加当前高/低电平宽度。 */
         if (cur_level) s_yxt_core.high_cnt++;
         else s_yxt_core.low_cnt++;
     } else {
@@ -303,15 +373,16 @@ void YXT_Sampling_Handler(void) {
         if (!cur_level) { 
             /* 下降沿：Bit 高电平结束 */
             
-            // 接收: 1 起始位 + N*8 数据位
+            /* 接收格式：1 个起始位 + N*8 个数据位。 */
             if (s_yxt_core.step >= 1 && s_yxt_core.step <= YXT_FRAME_TOTAL_BITS) {
-                // 跳过第 1 位(起始位)，从第 2 位开始存入 DATA0
+                /* 跳过第 1 位起始位，从第 2 位开始存入 DATA0。 */
                 if (s_yxt_core.step >= 2) {
                     uint8_t byte_idx = (s_yxt_core.step - 2) / 8;
-                    // 位序 MSB：bit 7 -> bit 0 (解决 8 变 4 的偏移问题)
+                    /* 位序为 MSB first：bit7 到 bit0。 */
                     uint8_t bit_idx = 7 - ((s_yxt_core.step - 2) % 8); 
 
                     if (byte_idx < YXT_FRAME_DATA_BYTES) {
+                        /* 高电平宽于低电平判 1，否则判 0。 */
                         if (s_yxt_core.high_cnt > s_yxt_core.low_cnt) {
                             s_yxt_core.buf[byte_idx] |= (1U << bit_idx);
                         } else {
@@ -320,7 +391,7 @@ void YXT_Sampling_Handler(void) {
                     }
                 }
                 
-                // 收到最后一位，标志一帧数据收齐
+                /* 收到最后一位后只置 frame_ready，具体解析留给调度任务。 */
                 if (s_yxt_core.step == YXT_FRAME_TOTAL_BITS) s_yxt_core.frame_ready = true;
                 s_yxt_core.step++;
             }
@@ -328,6 +399,7 @@ void YXT_Sampling_Handler(void) {
         } else { 
             /* 上升沿：同步信号结束 */
             if (s_yxt_core.low_cnt > 200) {
+                /* 长低电平作为同步头，重新开始接收并清空旧帧缓存。 */
                 s_yxt_core.step = 1; 
                 for(uint8_t i = 0; i < YXT_FRAME_BUFFER_BYTES; i++) s_yxt_core.buf[i] = 0;
             }
@@ -342,15 +414,21 @@ void YXT_Sampling_Handler(void) {
  * 支持协议：Y34B / TLGX共享1.1 / 雅迪1.0（由 YXT_PROTOCOL_SELECT 宏选择）
  */
 #if (YXT_PROTOCOL_SELECT == YXT_PROTOCOL_YADEA_V10)
+/**
+ * @brief 雅迪 1.0 协议解析任务。
+ *
+ * 帧流程：检查完整帧 -> 校验 DATA0/DATA1 帧头 -> 异或校验 ->
+ * 霍尔计数速度换算 -> 档位模式解析 -> SOC/状态位输出。
+ */
 void YXT_Decode_Task(void) {
     uint32_t now_ms = sys_tick_1ms;
     YXT_Update_Comm_State(now_ms);
 
-    // 1. 检查一帧数据是否接收完成
+    /* 1. 检查一帧数据是否接收完成，没有完整帧时只做通信超时维护。 */
     if (!s_yxt_core.frame_ready) return;
-    s_yxt_core.frame_ready = false; // 必须清除标志位
+    s_yxt_core.frame_ready = false; /* 必须清除标志位，避免同一帧被重复解析。 */
 
-    // 2. 帧头二次验证 (雅迪1.0: DATA0=0x08, DATA1=0x61)
+    /* 2. 帧头二次验证，雅迪 1.0 要求 DATA0=0x08、DATA1=0x61。 */
     if (s_yxt_core.buf[0] != 0x08U) {
         YXT_On_Invalid_Frame();
         return;
@@ -360,7 +438,7 @@ void YXT_Decode_Task(void) {
         return;
     }
 
-    // 3. 异或校验验证
+    /* 3. DATA0 到校验前一字节逐字节异或，结果必须等于校验字节。 */
     uint8_t check_val = 0;
     for (uint8_t i = 0; i < YXT_CHECKSUM_XOR_BYTES; i++) {
         check_val ^= s_yxt_core.buf[i];
@@ -370,7 +448,7 @@ void YXT_Decode_Task(void) {
         return;
     }
 
-    // 4. 速度解析（雅迪1.0按霍尔计数模式）
+    /* 4. 速度解析：雅迪 1.0 按霍尔计数模式换算为 0.01km/h 后滤波。 */
     uint16_t raw_val = (uint16_t)((s_yxt_core.buf[7] << 8) | s_yxt_core.buf[8]);
     uint32_t speed_x100 = ((uint32_t)raw_val * 100U + (YXT_SPEED_DEN / 2U)) / YXT_SPEED_DEN;
 
@@ -393,29 +471,34 @@ void YXT_Decode_Task(void) {
 
     YXT_Apply_Speed_Limit_By_Gear();
 
-    // 5. 电量显示处理（直接显示 + 小滞回）
+    /* 5. 电量显示处理：DATA9 低 7bit 是原始 SOC 百分比，映射为 UI 显示状态。 */
     Apply_SOC_Display(s_yxt_core.buf[9] & 0x7F);
 
-    // 6. 状态位解析
+    /* 6. 状态位解析并刷新通信在线状态。 */
     YXT_Parse_Common_Status();
     YXT_On_Valid_Frame(now_ms);
 }
 #elif (YXT_PROTOCOL_SELECT == YXT_PROTOCOL_SHARE_V11)
+/**
+ * @brief TLGX 共享 1.1 协议解析任务。
+ *
+ * 该协议帧长为 12 字节，只校验 DATA0 帧头；速度固定按霍尔计数模式换算。
+ */
 void YXT_Decode_Task(void) {
     uint32_t now_ms = sys_tick_1ms;
     YXT_Update_Comm_State(now_ms);
 
-    // 1. 检查一帧数据是否接收完成
+    /* 1. 检查一帧数据是否接收完成。 */
     if (!s_yxt_core.frame_ready) return;
     s_yxt_core.frame_ready = false;
 
-    // 2. 帧头二次验证 (TLGX 共享1.1)
+    /* 2. 帧头二次验证，TLGX 共享 1.1 只要求 DATA0=0x08。 */
     if (s_yxt_core.buf[0] != 0x08U) {
         YXT_On_Invalid_Frame();
         return;
     }
 
-    // 3. 异或校验验证
+    /* 3. 异或校验验证。 */
     {
         uint8_t check_val = 0U;
         for (uint8_t i = 0U; i < YXT_CHECKSUM_XOR_BYTES; i++) {
@@ -427,7 +510,7 @@ void YXT_Decode_Task(void) {
         }
     }
 
-    // 4. 速度解析逻辑（共享1.1固定霍尔计数模式）
+    /* 4. 速度解析逻辑，固定按霍尔计数模式换算后进入统一滤波。 */
     {
         uint16_t raw_val = (uint16_t)((s_yxt_core.buf[7] << 8) | s_yxt_core.buf[8]);
         uint32_t speed_x100 = ((uint32_t)raw_val * 100U + (YXT_SPEED_DEN / 2U)) / YXT_SPEED_DEN;
@@ -446,26 +529,34 @@ void YXT_Decode_Task(void) {
     }
     YXT_Apply_Speed_Limit_By_Gear();
 
-    // 5. 电量显示处理（直接显示 + 小滞回）
+    /* 5. 电量显示处理。 */
     Apply_SOC_Display(s_yxt_core.buf[9] & 0x7FU);
 
-    // 6. 状态位解析
+    /* 6. 状态位解析并刷新通信在线状态。 */
     YXT_Parse_Common_Status();
     YXT_On_Valid_Frame(now_ms);
 }
 #elif (YXT_PROTOCOL_SELECT == YXT_PROTOCOL_Y34B_20221224)
+/**
+ * @brief Y34B 2022-12-24 协议解析任务。
+ *
+ * 该协议帧长为 13 字节，DATA5.D6 决定速度字段是实际车速模式还是霍尔计数模式。
+ */
 void YXT_Decode_Task(void) {
     uint32_t now_ms = sys_tick_1ms;
     YXT_Update_Comm_State(now_ms);
 
+    /* 1. 没有完整帧则返回，通信超时状态已在 YXT_Update_Comm_State() 中维护。 */
     if (!s_yxt_core.frame_ready) return;
     s_yxt_core.frame_ready = false;
 
+    /* 2. Y34B 帧头要求 DATA0=0x08 且 DATA1=设备码 0x61。 */
     if ((s_yxt_core.buf[0] != 0x08U) || (s_yxt_core.buf[1] != YXT_DEVICE_CODE_VALUE)) {
         YXT_On_Invalid_Frame();
         return;
     }
 
+    /* 3. 13 字节协议使用 DATA0~DATA11 的异或值校验 DATA12。 */
     uint8_t check_val = 0U;
     for (uint8_t i = 0U; i < YXT_CHECKSUM_XOR_BYTES; i++) {
         check_val ^= s_yxt_core.buf[i];
@@ -480,10 +571,10 @@ void YXT_Decode_Task(void) {
         uint32_t speed_x100;
 
         if ((s_yxt_core.buf[5] & 0x40U) != 0U) {
-            // DATA5.D6=1：实际车速模式（km/h*10）
+            /* DATA5.D6=1：实际车速模式，raw 为 km/h*10。 */
             speed_x100 = (uint32_t)raw_val * 10U;
         } else {
-            // DATA5.D6=0：霍尔计数模式
+            /* DATA5.D6=0：霍尔计数模式，沿用 YXT_SPEED_DEN 校准公式。 */
             speed_x100 = ((uint32_t)raw_val * 100U + (YXT_SPEED_DEN / 2U)) / YXT_SPEED_DEN;
         }
         g_yxt_data.speed = Apply_Speed_Filter(speed_x100);
@@ -501,6 +592,7 @@ void YXT_Decode_Task(void) {
     }
     YXT_Apply_Speed_Limit_By_Gear();
 
+    /* 4. SOC 和通用状态位与另外两个协议共用解析函数。 */
     Apply_SOC_Display(s_yxt_core.buf[9] & 0x7FU);
     YXT_Parse_Common_Status();
     YXT_On_Valid_Frame(now_ms);

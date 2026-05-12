@@ -1,12 +1,20 @@
 #ifndef __TARGET_REQUIREMENTS_H
 #define __TARGET_REQUIREMENTS_H
 
-/* 必选：产品标识 */
+/**
+ * @file target_requirements.h
+ * @brief 目标配置完整性检查。
+ *
+ * 每个 target_xxx.h 都必须提供本文件列出的基础宏。
+ * 这样新增目标时，如果遗漏了协议、引脚、UI 或策略参数，编译阶段就能立刻暴露。
+ */
+
+/* 必选：产品标识，用于区分当前编译产物对应的仪表目标。 */
 #ifndef TARGET_NAME
 #error "TARGET_NAME is required in target config."
 #endif
 
-/* 必选：功能开关 */
+/* 必选：功能开关。业务代码用这些宏决定是否编译对应任务和驱动路径。 */
 #ifndef FEATURE_YXT_COMM
 #error "FEATURE_YXT_COMM is required in target config."
 #endif
@@ -17,7 +25,7 @@
 #error "FEATURE_HEADLIGHT_CONTROL is required in target config."
 #endif
 
-/* 必选：协议与YXT参数 */
+/* 必选：协议与 YXT 参数。不同目标可选择不同一线通协议和速度校准参数。 */
 #ifndef YXT_PROTOCOL_SELECT
 #error "YXT_PROTOCOL_SELECT is required in target config."
 #endif
@@ -34,7 +42,7 @@
 #error "R_YXT_SPEED_SET is required in target config."
 #endif
 
-/* 必选：滤波/分档参数 */
+/* 必选：滤波/分档参数。协议解析和 UI 显示都会依赖这些边界值。 */
 #ifndef SPEED_FILTER_ALPHA
 #error "SPEED_FILTER_ALPHA is required in target config."
 #endif
@@ -66,7 +74,7 @@
 #error "SOC_LEVEL_5_LIMIT is required in target config."
 #endif
 
-/* 必选：引脚映射 */
+/* 必选：引脚映射。BSP GPIO 初始化、显示驱动和采样任务都从这里取板级连接关系。 */
 #ifndef GPIO_SM_PORT_A
 #error "GPIO_SM_PORT_A is required in target config."
 #endif
@@ -91,10 +99,12 @@
 #ifndef GPIO_YXT_PIN
 #error "GPIO_YXT_PIN is required in target config."
 #endif
+/* GPIO 扫描组选通默认为开启；QS500 这类非 GPIO 扫描目标可在 target 中显式关闭。 */
 #ifndef FEATURE_GPIO_SCAN
 #define FEATURE_GPIO_SCAN (1U)
 #endif
 #if FEATURE_GPIO_SCAN
+    /* 扫描组选通开启时，必须提供 A/B/C 三组选通输出脚。 */
     #ifndef GPIO_SCAN_PORT
     #error "GPIO_SCAN_PORT is required in target config when FEATURE_GPIO_SCAN=1."
     #endif
@@ -123,7 +133,7 @@
 #ifndef ADC_LIGHT_CH
 #error "ADC_LIGHT_CH is required in target config."
 #endif
-/* 可选：QS500 WS1850 NFC（默认关闭） */
+/* 可选：QS500 WS1850 NFC，默认关闭；开启后必须补齐复位脚和软件 I2C 引脚。 */
 #ifndef FEATURE_QS500_NFC_WS1850
 #define FEATURE_QS500_NFC_WS1850        (0U)
 #endif
@@ -148,7 +158,7 @@
     #endif
 #endif
 
-/* 必选：UI与大灯策略参数 */
+/* 必选：UI 与大灯策略参数。App UI 任务和大灯控制任务按这些宏执行启动动画和阈值判断。 */
 #ifndef UI_POWERON_SELFTEST_DURATION_MS
 #error "UI_POWERON_SELFTEST_DURATION_MS is required in target config."
 #endif

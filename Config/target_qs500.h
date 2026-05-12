@@ -1,6 +1,15 @@
 #ifndef __TARGET_QS500_H
 #define __TARGET_QS500_H
 
+/**
+ * @file target_qs500.h
+ * @brief QS500 定制款目标配置。
+ *
+ * 本文件集中描述 QS500 的板级引脚、显示级联顺序、NY8 灯测输入、WS1850 NFC、
+ * ADC 电门电量采样、启动动画和业务策略。所有数值宏只在配置层定义，
+ * 具体执行逻辑分别在 Bsp/Drv/App/Srv 中实现。
+ */
+
 /* =========================
  * QS500 仪表产品配置（第一阶段：配置层起板）
  * 来源：QS500 网表 + 原理图 V1.1
@@ -9,13 +18,17 @@
 
 #define TARGET_NAME                     "QS500"
 
-/* --- 功能开关（1=启用，0=关闭） --- */
+/* --- 功能开关（1=启用，0=关闭） ---
+ * QS500 当前启用一线通和 ADC 电门电量；自动大灯功能关闭。
+ */
 #define FEATURE_YXT_COMM                (1U)
 /* QS500 使用 ADC 采样“电门电量”并映射电量显示 */
 #define FEATURE_LIGHT_SENSOR_ADC        (1U)
 #define FEATURE_HEADLIGHT_CONTROL       (0U)
 
-/* --- 驱动/协议配置 --- */
+/* --- 驱动/协议配置 ---
+ * QS500 当前选择雅迪 1.0 一线通协议，解码分支在 yxt_proto.c 中由该宏决定。
+ */
 #define YXT_PROTOCOL_Y34B_20221224      (1U)
 #define YXT_PROTOCOL_SHARE_V11          (2U)
 #define YXT_PROTOCOL_YADEA_V10          (3U)
@@ -26,7 +39,7 @@
 /* 一线通速度换算参数 */
 #define C_YXT_SPEED                     (18U)
 #define R_YXT_SPEED_SET                 (9U)
-/* 一线通滤波/消抖参数 */
+/* 一线通滤波/消抖参数：控制速度响应、停车归零和 SOC 防抖。 */
 #define SPEED_FILTER_ALPHA              (5U)
 #define SPEED_ZERO_LOCK_X100            (60U)
 #define SPEED_ZERO_CONFIRM_COUNT        (3U)
@@ -62,18 +75,18 @@
  * 2) 本板 OE 与 PC0/NRST 通过 R44 复用；要实现软件控制 OE，需要芯片配置为 PC0=GPIO 模式。
  */
 #define FEATURE_SM_OE_GPIO              (1U)
-/* QS500 通过 U7 的 OUT3-13/14/15 控制 DA/DB/DC 组选通 */
+/* QS500 通过 U7 的 OUT3-13/14/15 控制 DA/DB/DC 组选通。 */
 #define FEATURE_QS500_SM_SCAN           (1U)
 #define QS500_SCAN_SEL_DA               (1U << 13)
 #define QS500_SCAN_SEL_DB               (1U << 14)
 #define QS500_SCAN_SEL_DC               (1U << 15)
 #define QS500_SCAN_SEL_MASK             (QS500_SCAN_SEL_DA | QS500_SCAN_SEL_DB | QS500_SCAN_SEL_DC)
-/* 16306 级联顺序（0: U7->U2->U4，1: U4->U2->U7） */
+/* 16306 级联顺序：0 表示 U7->U2->U4，1 表示 U4->U2->U7。 */
 #define QS500_SM_CHAIN_ORDER            (1U)
-/* 扫描消影：每次切组前先发送“全组关闭”帧 */
+/* 扫描消影：每次切组前先发送“全组关闭”帧。 */
 #define FEATURE_QS500_SCAN_BLANKING     (1U)
 
-/* 一线通采样（已确认：MCU-YXT -> PB5） */
+/* 一线通采样输入（已确认：MCU-YXT -> PB5），由 TIM1 100us 中断采样。 */
 #define GPIO_YXT_PORT                   GPIOB
 #define GPIO_YXT_PIN                    GPIO_PIN_5
 /* QS500 实板链路按非反相处理 */
@@ -111,6 +124,7 @@
 
 /* NFC（WS1850T）I2C 接口与复位脚
  * 网表：PB3=SCL，PB4=SDA，PA0=NRSTPD（用于WS1850复位）
+ * 驱动层使用软件 I2C 访问寄存器，应用层使用读到的 UID 做白名单匹配。
  */
 #define FEATURE_QS500_NFC_WS1850        (1U)
 #define GPIO_NFC_RST_PORT               GPIOA
@@ -129,11 +143,12 @@
 #define WS1850_PROTOCOL_TYPE_A          (1U)
 #define WS1850_PROTOCOL_TYPE_B          (2U)
 #define WS1850_PROTOCOL_SELECT          WS1850_PROTOCOL_TYPE_A
+/* NFC 学卡/匹配业务参数，App_NFC_Task() 用于控制学习窗口和匹配防抖。 */
 #define WS1850_LEARN_MODE_TIMEOUT_MS    (30000U)
 #define WS1850_MATCH_DEBOUNCE_COUNT     (3U)
 #define WS1850_UNMATCH_DEBOUNCE_COUNT   (3U)
 #define WS1850_CMD_PULSE_MS             (300U)
-/* BSP Flash 业务参数区：保留末页 512B (0x5E00~0x5FFF) */
+/* BSP Flash 业务参数区：保留末页 512B (0x5E00~0x5FFF)，当前用于 NFC 白名单持久化。 */
 #define BSP_FLASH_PAGE_SIZE             (512U)
 #define BSP_FLASH_USER_START_ADDR       (0x00005E00UL)
 #define BSP_FLASH_USER_SIZE             (BSP_FLASH_PAGE_SIZE)
@@ -158,7 +173,7 @@
 #define GPIO_ADC_PORT                   GPIOA
 #define GPIO_ADC_PIN                    GPIO_PIN_4
 #define ADC_LIGHT_CH                    ADC_CHANNEL_2
-/* 按老项目方案：VBGR反算VDD + 分压比 + 自动电压档位 */
+/* 按老项目方案：VBGR 反算 VDD + 分压比 + 自动电压档位。 */
 #define FEATURE_QS500_SOC_FROM_ADC      (1U)
 #define C_BAT_ADC_DIV                   (23U)   /* 分压比=(Rtop+Rbottom)/Rbottom */
 #define C_AUTO_VOL_RANGE                (1U)    /* 1=自动识别48/60/72V */
@@ -167,24 +182,24 @@
 #define C_BAT_DEFAULT_SET               (1U)    /* 自动识别关闭时默认60V档 */
 #define C_BAT_LEVEL_DEBOUNCE_COUNT      (30U)   /* 电量格缓变计数 */
 
-/* 48V阈值（单位10mV） */
+/* 48V 电池阈值（单位 10mV），低到高对应 1~4 格分界。 */
 #define C_BAT_48V_1                     (4650U)
 #define C_BAT_48V_2                     (4800U)
 #define C_BAT_48V_3                     (5000U)
 #define C_BAT_48V_4                     (5200U)
-/* 60V阈值（单位10mV） */
+/* 60V 电池阈值（单位 10mV），低到高对应 1~4 格分界。 */
 #define C_BAT_60V_1                     (5850U)
 #define C_BAT_60V_2                     (6100U)
 #define C_BAT_60V_3                     (6350U)
 #define C_BAT_60V_4                     (6600U)
-/* 72V阈值（单位10mV） */
+/* 72V 电池阈值（单位 10mV），低到高对应 1~4 格分界。 */
 #define C_BAT_72V_1                     (7050U)
 #define C_BAT_72V_2                     (7340U)
 #define C_BAT_72V_3                     (7670U)
 #define C_BAT_72V_4                     (8000U)
 
 /* --- 业务/APP配置 --- */
-/* UI 上电/显示策略 */
+/* UI 上电/显示策略：控制自检时长、开机动画步进、SOC 快速段和保持时间。 */
 #define UI_POWERON_SELFTEST_DURATION_MS  (1500U)
 #define UI_SHOW_LIGHT_VOLTAGE            (0U)
 #define UI_LIGHT_VOLTAGE_FILTER_ALPHA    (16U)
@@ -199,7 +214,7 @@
 #define UI_BOOT_SOC_FAST_DELTA          (3U)
 #define UI_BOOT_SOC_FAST_STEP           (2U)
 #define UI_BOOT_SOC_HOLD_MS             (1000U)
-/* 自动大灯阈值（单位 mV） */
+/* 自动大灯阈值（单位 mV），当前 FEATURE_HEADLIGHT_CONTROL=0 时不会参与业务。 */
 #define HEADLIGHT_ON_THRESHOLD_MV       (1500U)
 #define HEADLIGHT_OFF_THRESHOLD_MV      (2100U)
 #define HEADLIGHT_OFF_DELAY_MS          (5000U)

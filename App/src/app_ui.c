@@ -1,3 +1,10 @@
+/**
+ * @file app_ui.c
+ * @brief 应用层 UI 显示与灯光控制逻辑。
+ * @note 本文件负责把一线通、NFC、NY8 灯测、ADC、电源/错误状态等业务数据转换为
+ *       SM16306 可直接输出的显示位图。低频任务负责“算显示内容”，高频任务负责
+ *       “物理扫描刷新”，两者通过显示缓存解耦。
+ */
 #include "app_ui.h"
 #include "app_nfc.h"
 #include "app_work.h"
@@ -8,7 +15,10 @@
 #include "bsp_adc.h"
 #include "error_state.h"
 
-/* --- 硬件 IO 映射 --- */
+/* --- 硬件 IO 映射 ---
+ * 非 QS500 产品中，速度十位和个位共用普通三组扫描缓存：
+ * T_SEG_* 表示十位数码管段位，U_SEG_* 表示个位数码管段位。
+ */
 #define T_SEG_A  (1U << 8)
 #define T_SEG_B  (1U << 9)
 #define T_SEG_C  (1U << 10)
@@ -25,6 +35,7 @@
 #define U_SEG_F  (1U << 5)
 #define U_SEG_G  (1U << 6)
 
+/* 电量条和图标位定义，最终被合成为 DC 扫描组的图标缓存。 */
 #define BATT_BAR1 ((1U << 13) | (1U << 14))
 #define BATT_BAR2 ((1U << 11) | (1U << 12))
 #define BATT_BAR3 ((1U << 9)  | (1U << 10))
@@ -127,6 +138,7 @@ static const uint16_t QS500_SPD_DIGIT_MASK[10] = {
     QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_C | QS500_SPD_SEG_D | QS500_SPD_SEG_F | QS500_SPD_SEG_G
 };
 
+/* QS500 挡位 8 数码段码表：索引 0~9 对应显示数字 0~9。 */
 static const uint16_t QS500_GEAR_DIGIT_MASK[10] = {
     QS500_G8_SEG_A | QS500_G8_SEG_B | QS500_G8_SEG_C | QS500_G8_SEG_D | QS500_G8_SEG_E | QS500_G8_SEG_F,
     QS500_G8_SEG_B | QS500_G8_SEG_C,
@@ -230,6 +242,7 @@ static const uint16_t QS500_GEAR_DIGIT_MASK[10] = {
 #define UI_SOC_MAX_LEVEL           UI_SOC_GT80_FIVE_BAR
 
 #if !defined(PROJECT_TARGET_QS500)
+/* 非 QS500 速度十位数码管段码表：索引 0~9 对应显示数字 0~9。 */
 static const uint16_t TENS_DIGIT_TABLE[] = {
     T_SEG_A | T_SEG_B | T_SEG_C | T_SEG_D | T_SEG_E | T_SEG_F,
     T_SEG_B | T_SEG_C,
@@ -243,6 +256,7 @@ static const uint16_t TENS_DIGIT_TABLE[] = {
     T_SEG_A | T_SEG_B | T_SEG_C | T_SEG_D | T_SEG_F | T_SEG_G
 };
 
+/* 非 QS500 速度个位数码管段码表：索引 0~9 对应显示数字 0~9。 */
 static const uint16_t UNITS_DIGIT_TABLE[] = {
     U_SEG_A | U_SEG_B | U_SEG_C | U_SEG_D | U_SEG_E | U_SEG_F,
     U_SEG_B | U_SEG_C,
@@ -258,36 +272,69 @@ static const uint16_t UNITS_DIGIT_TABLE[] = {
 #endif
 
 #if !defined(PROJECT_TARGET_QS500)
-static uint16_t g_display_buffer[NUM_SCAN_GROUPS];// 显示缓存
+/* 非 QS500 显示缓存：低频逻辑任务写入，高频扫描任务按组轮流输出。 */
+static uint16_t g_display_buffer[NUM_SCAN_GROUPS];
 #endif
 #if defined(PROJECT_TARGET_QS500)
-/* QS500 使用 “扫描组 x 芯片(U4/U2/U7)” 的三平面缓存 */
+/* QS500 使用 “扫描组 x 芯片(U4/U2/U7)” 的三平面缓存。
+ * 每个扫描组需要同时给级联的 U4、U2、U7 三片 SM16306 下发数据。
+ */
 static uint16_t g_qs500_scan_u4[NUM_SCAN_GROUPS];
 static uint16_t g_qs500_scan_u2[NUM_SCAN_GROUPS];
 static uint16_t g_qs500_scan_u7[NUM_SCAN_GROUPS];
 #endif
+/* UI 模块初始化标志，避免任务在驱动未准备好时直接刷新硬件。 */
 static bool s_ui_is_inited = false;
-static bool s_is_lamp_on = false; // 记录大灯当前状态
+
+/* 大灯当前状态：QS500 来自 NY8 灯测数据，非 QS500 可由 ADC 自动大灯任务维护。 */
+static bool s_is_lamp_on = false;
 #if (FEATURE_HEADLIGHT_CONTROL && FEATURE_LIGHT_SENSOR_ADC)
+/* 自动大灯关灯延时状态，防止环境光瞬间变亮就立即灭灯。 */
 static bool s_is_lamp_off_pending = false;
+
+/* 开始满足关灯条件的时间点，单位 ms。 */
 static uint32_t s_lamp_off_start_ms = 0;
 #endif
+
+/* 上电全灯自检状态，用于先确认灯板和扫描链路是否正常。 */
 static bool s_poweron_selftest_active = false;
+
+/* 上电全灯自检开始时间，单位 ms。 */
 static uint32_t s_poweron_selftest_start_ms = 0;
+
+/* 开机显示动画状态，动画期间显示值会从预设值逐步过渡到真实业务值。 */
 static bool s_boot_display_active = false;
+
+/* 开机动画中的速度显示值。 */
 static uint8_t s_boot_speed_display = UI_BOOT_SPEED_START;
+
+/* 开机动画中的 SOC 显示档位。 */
 static uint8_t s_boot_soc_display = UI_BOOT_SOC_START;
 #if !UI_BOOT_SOC_ONLY
+/* 速度动画步进计数，控制速度下降的节奏。 */
 static uint8_t s_boot_speed_tick = 0;
 #endif
+
+/* SOC 动画步进计数，控制电量格下降的节奏。 */
 static uint8_t s_boot_soc_tick = 0;
+
+/* SOC 满格保持阶段开始时间，单位 ms。 */
 static uint32_t s_boot_soc_hold_start_ms = 0;
 #if defined(PROJECT_TARGET_QS500)
+/* QS500 转向灯闪烁当前相位：true 表示亮相位，false 表示灭相位。 */
 static bool s_turn_blink_on = true;
+
+/* QS500 转向灯上一次相位切换时间，单位 ms。 */
 static uint32_t s_turn_blink_last_ms = 0;
 #endif
+
+/* 系统 1ms Tick，由 BSP 定时器维护，供 UI 动画、闪烁和延时判断使用。 */
 extern volatile uint32_t sys_tick_1ms;
 
+/**
+ * @brief 触发开机显示动画。
+ * @note 动画状态只影响显示缓存的生成，不直接刷新硬件；真正输出由 Task_DisplayUpdate() 完成。
+ */
 void App_UI_EnterBootDisplay(void) {
     s_boot_display_active = true;
     s_boot_speed_display = UI_BOOT_SPEED_START;
@@ -302,28 +349,39 @@ void App_UI_EnterBootDisplay(void) {
 #endif
 }
 
+/**
+ * @brief 触发全灯自检流程。
+ * @note 自检期间会覆盖正常业务显示，持续 UI_POWERON_SELFTEST_DURATION_MS 后自动退出。
+ */
 void App_UI_EnterSelfTest(void) {
     s_poweron_selftest_active = true;
     s_poweron_selftest_start_ms = sys_tick_1ms;
     s_boot_display_active = false;
 }
 
+/**
+ * @brief 初始化 UI 显示模块。
+ * @note 只执行一次：先清空 SM16306 输出和显示缓存，再进入上电全灯自检状态。
+ */
 void App_UI_Init(void) {
-    if (s_ui_is_inited) return; // 避免重复初始化
+    if (s_ui_is_inited) return;
 
-    /* 1. 硬件驱动层配置 */
+    /* 1. 硬件驱动层配置：先把外部显示驱动输出清零，再打开显示输出。 */
 
 #if defined(PROJECT_TARGET_QS500)
-    Drv_SM16306_WriteChain3(0x0000U, 0x0000U, 0x0000U); // 级联三片统一清零
+    /* QS500 级联三片 SM16306，需要同时把 U4/U2/U7 输出清零。 */
+    Drv_SM16306_WriteChain3(0x0000U, 0x0000U, 0x0000U);
 #else
-    Drv_SM16306_Write(0x0000);         // 初始清零
+    /* 非 QS500 单片 SM16306 初始清零。 */
+    Drv_SM16306_Write(0x0000);
 #endif
-    Drv_SM16306_DisplayControl(true);  // 开启显示控制
+    /* 清零后再开启 OE 输出，避免上电残留位短暂点亮。 */
+    Drv_SM16306_DisplayControl(true);
 
-    /* 2. 应用业务层配置 */
+    /* 2. 应用业务层配置：清空 RAM 中的显示缓存，避免初始化前的残留位被扫描输出。 */
     for(int i = 0; i < NUM_SCAN_GROUPS; i++) {
 #if !defined(PROJECT_TARGET_QS500)
-        g_display_buffer[i] = 0;       // 清空显示缓存
+        g_display_buffer[i] = 0;
 #endif
 #if defined(PROJECT_TARGET_QS500)
         g_qs500_scan_u4[i] = 0U;
@@ -332,7 +390,7 @@ void App_UI_Init(void) {
 #endif
     }
 
-    // 默认上电先走 1.5s 全灯自检，开机动画逻辑保留但不自动触发
+    /* 默认上电先走全灯自检，开机动画逻辑保留但不自动触发。 */
     s_poweron_selftest_active = true;
     s_poweron_selftest_start_ms = sys_tick_1ms;
     s_boot_display_active = false;
@@ -341,7 +399,7 @@ void App_UI_Init(void) {
     s_turn_blink_last_ms = sys_tick_1ms;
 #endif
 #if defined(PROJECT_TARGET_QS500)
-    /* QS500 起板阶段：自检先全亮，便于快速确认灯板链路 */
+    /* QS500 起板阶段：自检先全亮，便于快速确认 U4/U2/U7 级联链路和 DA/DB/DC 扫描链路。 */
     g_qs500_scan_u4[QS500_GROUP_DA] = 0xFFFFU;
     g_qs500_scan_u4[QS500_GROUP_DB] = 0xFFFFU;
     g_qs500_scan_u4[QS500_GROUP_DC] = 0xFFFFU;
@@ -356,20 +414,42 @@ void App_UI_Init(void) {
     g_display_buffer[1] = UI_SELFTEST_DIGIT_MASK;
     g_display_buffer[2] = UI_SELFTEST_ICON_MASK;
 #endif
-    s_ui_is_inited = true;             // 标记已完成初始化
+    s_ui_is_inited = true;
 }
 
 /**
- * @brief 测试版逻辑任务：自动变动数字并闪烁图标
- * @note 假设调度器频率为 100ms
+ * @brief UI 逻辑刷新任务。
+ * @note 建议由调度器以 50ms~100ms 的低频周期调用。该任务不直接操作扫描 GPIO，
+ *       只根据业务状态生成显示缓存；高频 Task_DisplayUpdate() 再把缓存输出到硬件。
+ *
+ * 任务执行优先级：
+ * 1. 未初始化时先初始化并退出本轮；
+ * 2. 上电自检期间强制全亮；
+ * 3. 系统错误优先显示错误码；
+ * 4. QS500 NFC 工作模式可覆盖正常显示，如关机消隐、学习卡闪烁；
+ * 5. 正常模式下把速度、SOC、灯光、故障、NFC 等业务状态合成为显示位图。
+ *
+ * 输入来源：
+ * - g_yxt_data：速度、档位、低压/刹车/故障等一线通业务状态。
+ * - g_ny8_lamp_data：QS500 左右转、示廓灯、大灯等灯测状态。
+ * - g_app_nfc_biz_status/App_Work_GetMode()：NFC 图标、学习卡提示和关机消隐。
+ * - bsp_adc_get_qs500_soc_state()：QS500 ADC 电门电量显示状态。
+ *
+ * 输出去向：
+ * - 非 QS500 写入 g_display_buffer[DA/DB/DC]。
+ * - QS500 写入 g_qs500_scan_u4/u2/u7 三片级联缓存。
+ * 物理刷新统一交给 Task_DisplayUpdate()，因此本任务可以低频运行。
  */
 void App_UI_Logic_Task(void) {
-    // 1. 防御性懒初始化
+    /* 1. 防御性懒初始化：调度器可能先于显式初始化调用 UI 任务，这里保证缓存和驱动已就绪。 */
     if (!s_ui_is_inited) {
         App_UI_Init();
         return;
     }
 
+    /* 2. 上电自检阶段：显示全亮，用于产测/起板时确认灯段、图标、扫描组是否都能点亮。
+     * 自检期间不显示真实速度和电量，避免业务数据影响硬件链路判断。
+     */
     if (s_poweron_selftest_active) {
         if ((sys_tick_1ms - s_poweron_selftest_start_ms) < UI_POWERON_SELFTEST_DURATION_MS) {
 #if defined(PROJECT_TARGET_QS500)
@@ -391,10 +471,13 @@ void App_UI_Logic_Task(void) {
         }
         s_poweron_selftest_active = false;
 
-        // 自检结束后：直接切入真实值显示
+        /* 自检结束后直接切入真实值显示，不自动播放开机动画。 */
         s_boot_display_active = false;
     }
 
+    /* 3. 错误显示优先级最高。只要存在仪表级错误，直接覆盖正常业务显示并退出本轮。
+     * 目前 E1 表示一线通离线；QS500 暂时只保留 KM/H 位，非 QS500 显示 E1 数码码。
+     */
     switch (g_dash_error_state) {
         case DASH_ERR_E1_YXT_OFFLINE:
 #if defined(PROJECT_TARGET_QS500)
@@ -424,6 +507,9 @@ void App_UI_Logic_Task(void) {
         App_Work_Mode_t work_mode = App_Work_GetMode();
         static uint8_t s_learn_blink_cnt = 0U;
 
+        /* 4. QS500 关机/待机模式：UI 层直接消隐所有扫描缓存。
+         * 这里不关闭 SM16306 驱动输出，只把缓存清零，后续物理扫描仍保持正常节奏。
+         */
         if (work_mode == APP_WORK_MODE_OFF) {
             g_qs500_scan_u4[QS500_GROUP_DA] = 0U;
             g_qs500_scan_u4[QS500_GROUP_DB] = 0U;
@@ -437,6 +523,9 @@ void App_UI_Logic_Task(void) {
             return;
         }
 
+        /* 5. QS500 学习卡模式：只保留 READY/SOC 等少量提示位，并闪烁 NFC 图标。
+         * 这样用户能看到设备处于等待刷卡的状态，同时不显示正常行驶数据。
+         */
         if (work_mode == APP_WORK_MODE_LEARN_CARD) {
             uint16_t u4_da = (uint16_t)(QS500_DA_READY_1 | QS500_DA_READY_2);
             uint16_t u2_da = QS500_DA_SOC_LABEL;
@@ -461,6 +550,10 @@ void App_UI_Logic_Task(void) {
     }
 #endif
 
+    /* 6. 读取正常显示数据源。
+     * target_speed 来自一线通解析结果；display_soc 默认来自一线通 SOC，
+     * QS500 可切换为 ADC 电门电量映射后的 SOC 档位。
+     */
     uint8_t target_speed = g_yxt_data.speed;
     uint8_t display_soc = g_yxt_data.soc;
 
@@ -468,13 +561,20 @@ void App_UI_Logic_Task(void) {
     display_soc = bsp_adc_get_qs500_soc_state();
 #endif
 
+    /* 限幅：显示硬件只支持两位速度和 0~6 的 SOC 显示状态。 */
     if (target_speed > 99U) target_speed = 99U;
     if (display_soc > UI_SOC_MAX_LEVEL) display_soc = UI_SOC_MAX_LEVEL;
 
+    /* 7. 开机动画处理。
+     * 动画期间不直接使用真实值，而是用 s_boot_*_display 逐步靠近真实值。
+     * 这样上电后电量格/速度不会突兀跳变；动画结束后再完全跟随真实业务数据。
+     */
     if (s_boot_display_active) {
 #if UI_BOOT_SOC_ONLY
+        /* 当前产品配置为只做 SOC 动画，速度直接显示真实值。 */
         s_boot_speed_display = target_speed;
 #else
+        /* 速度动画：从预设速度逐步下降到真实速度；如果真实速度更大，则直接跟随真实值。 */
         if (s_boot_speed_display > target_speed) {
             s_boot_speed_tick++;
             if (s_boot_speed_tick >= UI_BOOT_SPEED_STEP_TICKS) {
@@ -488,6 +588,9 @@ void App_UI_Logic_Task(void) {
         }
 #endif
 
+        /* SOC 动画：先保持满格一段时间，再逐步下降到真实 SOC 档位。
+         * 差距较大时使用更快步进，减少用户等待；接近目标后放慢，显示更平滑。
+         */
         if ((sys_tick_1ms - s_boot_soc_hold_start_ms) < UI_BOOT_SOC_HOLD_MS) {
             s_boot_soc_display = UI_SOC_MAX_LEVEL;
             s_boot_soc_tick = 0U;
@@ -511,17 +614,20 @@ void App_UI_Logic_Task(void) {
             s_boot_soc_tick = 0;
         }
 
+        /* 速度和 SOC 都追到真实值后，关闭开机动画，后续完全显示实时业务状态。 */
         if ((s_boot_speed_display == target_speed) && (s_boot_soc_display == display_soc)) {
             s_boot_display_active = false;
         }
     }
 
+    /* 8. 本轮最终显示值：动画期间取动画值，非动画期间取真实业务值。 */
     uint8_t current_speed = s_boot_display_active ? s_boot_speed_display : target_speed;
     uint8_t current_soc = s_boot_display_active ? s_boot_soc_display : display_soc;
 
 #if defined(PROJECT_TARGET_QS500)
     /* QS500:
-     * 按扫描组分别构建 U4/U2/U7 三片数据。
+     * 按扫描组分别构建 U4/U2/U7 三片数据。这里先在局部变量中拼出
+     * DA/DB/DC 三组位图，最后一次性写入全局扫描缓存，避免中间状态被高频扫描任务读到。
      */
     static uint8_t ui_blink_cnt = 0U;
     ui_blink_cnt++;
@@ -536,17 +642,21 @@ void App_UI_Logic_Task(void) {
     (void)u2_dc;
     (void)u7_da;
 
-    /* READY：在线时常亮两颗 */
+    /* READY：一线通在线时常亮两颗 READY 灯，表示仪表已收到控制器有效数据。 */
     if (g_yxt_data.is_online) {
         u4_da |= (QS500_DA_READY_1 | QS500_DA_READY_2);
     }
 
-    /* NY8 灯测状态（左/右转、示廓、雾灯、大灯） */
+    /* NY8 灯测状态（左/右转、示廓、雾灯、大灯）。
+     * QS500 的灯光状态来自 NY8 DAT 线，不走本文件后面的 ADC 自动大灯逻辑。
+     * 转向灯需要本任务按时间片做闪烁；其它灯光按 NY8 解码结果常亮/熄灭。
+     */
     if (g_ny8_lamp_data.valid) {
         bool has_turn_cmd = (g_ny8_lamp_data.left_turn || g_ny8_lamp_data.right_turn);
         bool turn_visible = true;
         s_is_lamp_on = g_ny8_lamp_data.headlight;
 
+        /* 转向灯闪烁采用不对称亮/灭时间：亮 UI_TURN_BLINK_ON_MS，灭 UI_TURN_BLINK_OFF_MS。 */
         if (has_turn_cmd) {
             uint32_t now_ms = sys_tick_1ms;
             uint32_t phase_ms = s_turn_blink_on ? UI_TURN_BLINK_ON_MS : UI_TURN_BLINK_OFF_MS;
@@ -556,6 +666,7 @@ void App_UI_Logic_Task(void) {
             }
             turn_visible = s_turn_blink_on;
         } else {
+            /* 没有转向命令时复位闪烁相位，下一次转向从亮相位开始。 */
             s_turn_blink_on = true;
             s_turn_blink_last_ms = sys_tick_1ms;
         }
@@ -573,22 +684,23 @@ void App_UI_Logic_Task(void) {
             u4_db |= QS500_DB_FOG_LIGHT;
         }
     } else {
+        /* NY8 数据无效时不显示灯光输入，避免离线数据残留在 UI 上。 */
         s_is_lamp_on = false;
         s_turn_blink_on = true;
         s_turn_blink_last_ms = sys_tick_1ms;
     }
 
-    /* 大灯图标 */
+    /* 大灯图标：只反映 s_is_lamp_on，QS500 下该状态由 NY8 headlight 位维护。 */
     if (s_is_lamp_on) {
         u4_da |= QS500_DA_HEADLIGHT;
     }
 
-    /* 巡航图标（协议状态位） */
+    /* 巡航图标：直接来自一线通协议状态位。 */
     if (g_yxt_data.is_cruise) {
         u4_da |= QS500_DA_CRUISE;
     }
 
-    /* 挡位图标与挡位8数字 */
+    /* 挡位图标与挡位 8 数字：gear=1~9 时显示，超过 9 时限幅到 9。 */
     uint8_t gear = g_yxt_data.gear;
     if (gear > 9U) gear = 9U;
     if (gear >= 1U) {
@@ -596,13 +708,15 @@ void App_UI_Logic_Task(void) {
         u4_da |= QS500_GEAR_DIGIT_MASK[gear];
     }
 
+    /* 速度双位显示：DB 组显示十位，DC 组显示个位。 */
     u4_db |= QS500_SPD_DIGIT_MASK[speed_tens];
     u4_dc |= QS500_SPD_DIGIT_MASK[speed_ones];
 
     /* LED1 页固定功能位 */
-    u4_dc |= QS500_DC_KMH; // 速度单位常亮
+    /* 速度单位 KM/H 常亮，作为正常速度显示的固定图标。 */
+    u4_dc |= QS500_DC_KMH;
 
-    /* 欠压灯 */
+    /* 欠压灯：来自一线通欠压状态。 */
     if (g_yxt_data.is_under_vol) {
         u2_da |= QS500_DA_UV_ICON;
     }
@@ -612,7 +726,10 @@ void App_UI_Logic_Task(void) {
     u2_db |= QS500_DB_BATT_FRAME_MASK;
     u2_da |= QS500_DA_SOC_LABEL;
 
-    /* 电量格 1~5 */
+    /* 电量格 1~5。
+     * 这里刻意使用 case 贯穿：高电量档会顺带点亮低电量格，形成从低到高的连续电池条。
+     * 低于 10% 时第一格闪烁；10%~14% 和 15%~20% 都至少常亮第一格。
+     */
     switch (current_soc) {
         case UI_SOC_GT80_FIVE_BAR:
             u2_db |= QS500_BATT_LV5;
@@ -634,7 +751,9 @@ void App_UI_Logic_Task(void) {
             break;
     }
 
-    /* NFC 指示：使用真实 NFC 匹配状态 */
+    /* NFC 指示：QS500 启用 WS1850 时使用真实 NFC 匹配状态；
+     * 未启用 NFC 时复用停车状态作为兼容显示。
+     */
 #if FEATURE_QS500_NFC_WS1850
     if (App_NFC_IsCardMatched()) {
         u2_db |= QS500_DB_NFC_ICON;
@@ -645,7 +764,7 @@ void App_UI_Logic_Task(void) {
     }
 #endif
 
-    /* LED3: KM 与故障灯 */
+    /* LED3: KM 里程单位和各类故障灯。故障位直接来自一线通解析结果。 */
     u7_db |= QS500_DB_KM_ICON;
     if (g_yxt_data.is_motor_fault) {
         u7_dc |= QS500_DC_MOTOR_FAULT;
@@ -660,6 +779,9 @@ void App_UI_Logic_Task(void) {
         u7_dc |= QS500_DC_THROTTLE_FAULT;
     }
 
+    /* 9. 写入 QS500 扫描缓存。
+     * 到这里本轮显示内容已经完整生成，Task_DisplayUpdate() 会在 4ms 周期内轮流输出这些缓存。
+     */
     g_qs500_scan_u4[QS500_GROUP_DA] = u4_da;
     g_qs500_scan_u4[QS500_GROUP_DB] = u4_db;
     g_qs500_scan_u4[QS500_GROUP_DC] = u4_dc;
@@ -672,6 +794,7 @@ void App_UI_Logic_Task(void) {
     return;
 #else
 #if UI_SHOW_LIGHT_VOLTAGE
+    /* 调试显示模式：显示光敏/电压 ADC 值，便于调自动大灯阈值。 */
     static uint32_t s_ui_light_voltage_filtered = 0;
     uint32_t v_light = bsp_adc_get_filtered_voltage();
 
@@ -689,24 +812,28 @@ void App_UI_Logic_Task(void) {
     uint16_t tens_mask = TENS_DIGIT_TABLE[voltage_display / 10U];
     uint16_t units_mask = UNITS_DIGIT_TABLE[voltage_display % 10U];
 #else
+    /* 正常显示模式：两位速度分别查十位/个位段码表。 */
     uint16_t tens_mask = TENS_DIGIT_TABLE[current_speed / 10];
     uint16_t units_mask = UNITS_DIGIT_TABLE[current_speed % 10];
 #endif
 
-    // 4. 将位图写入显示缓存
-    // 根据你的硬件定义，g_display_buffer[0] 和 [1] 负责数字显示
+    /* 4. 将位图写入显示缓存。
+     * 当前硬件定义中，g_display_buffer[0] 和 [1] 负责数字显示。
+     */
     g_display_buffer[0] = tens_mask | units_mask;
     g_display_buffer[1] = tens_mask | units_mask;
 
     /* --- 第二部分：电量与图标显示 (DC 组) --- */
-    uint16_t icon_buffer = ICON_KMH; // 默认 KM/H 单位图标常亮
+    uint16_t icon_buffer = ICON_KMH;
     
-    // 使用静态变量作为简单的闪烁计时器 (假设任务周期 50ms，10 次为 500ms)
+    /* 使用静态变量作为简单闪烁计时器；任务周期约 50ms，20 次约 1s。 */
     static uint8_t ui_blink_cnt = 0;
     ui_blink_cnt++;
 
-    // 根据动画后的 SOC 显示状态点亮电量格
-    // 注意：UI_SOC_LT10_BLINK 状态下，第一格也要跟油壶灯一起闪烁，所以这里先不常亮第一格。
+    /* 根据动画后的 SOC 显示状态点亮电量格。
+     * UI_SOC_LT10_BLINK 状态下，第一格需要和油壶灯一起闪烁，所以这里先不常亮第一格。
+     */
+    /* 与 QS500 相同，这里的 case 贯穿是有意的：高电量档自动包含所有低电量格。 */
     switch (current_soc) {
         case UI_SOC_GT80_FIVE_BAR:
             icon_buffer |= BATT_BAR5;
@@ -726,7 +853,7 @@ void App_UI_Logic_Task(void) {
             break;
     }
 
-    // 开机动画结束后，再按真实 SOC 显示油壶灯/低电闪烁
+    /* 动画期间不显示真实低电闪烁，避免满格动画和低电警告同时出现造成观感混乱。 */
     if (!s_boot_display_active) {
         if (display_soc == UI_SOC_10_14_OIL_ON) {
             icon_buffer |= ICON_OIL_CAN;
@@ -735,26 +862,34 @@ void App_UI_Logic_Task(void) {
         }
     }
 
-    // P 档图标逻辑 (如果 g_yxt_data.is_parking 为真)
+    /* P 档图标逻辑预留：当前硬件宏未定义独立 P 档图标，因此暂不写入 icon_buffer。 */
     if (g_yxt_data.is_parking) {
-        // 假设你有一个 P 档图标宏，可以加在这里
-        // icon_buffer |= ICON_PARKING; 
     }
 
     if (s_is_lamp_on) {
         icon_buffer |= ICON_HEADLIGHT;
     }
 
-    // 将最终生成的图标位图存入 DC 扫描组
+    /* 将最终生成的图标位图存入 DC 扫描组。 */
     g_display_buffer[2] = icon_buffer;
 #endif
 }
 
 /**
  * @brief 物理扫描刷新 (由调度器 4ms 调用一次)
+ * @note 高频任务，只负责把 App_UI_Logic_Task() 生成的缓存输出到 SM16306 和扫描组选通。
+ *       本任务不要计算复杂业务逻辑，否则会拉长扫描周期并影响显示稳定性。
+ *
+ * 执行模型：
+ * 1. 未初始化时先初始化并保持扫描组关闭；
+ * 2. GPIO 扫描目标：关闭全部 COM -> 写当前组段码 -> 打开当前 COM；
+ * 3. QS500 目标：通过 U7 的 DA/DB/DC 选择位完成组扫描，必要时先发消隐帧；
+ * 4. 每次调用只刷新一组，三次调用完成一轮完整显示刷新。
  */
 void Task_DisplayUpdate(void) {
-    // 关键防御：如果显示系统未就绪，强制消隐并退出
+    /* 高频扫描任务可能先被调度，因此这里也做懒初始化。
+     * 未就绪时先关闭全部扫描组，防止随机缓存导致灯段误亮。
+     */
     if (!s_ui_is_inited) {
         App_UI_Init();
 #if FEATURE_GPIO_SCAN
@@ -765,11 +900,13 @@ void Task_DisplayUpdate(void) {
 
 #if FEATURE_GPIO_SCAN
     static uint8_t idx = 0;
-    // 1. 消隐 
+    /* 切换扫描组前先关闭全部 COM，避免上一组数据在换组瞬间形成残影。 */
     std_gpio_set_pin(GPIO_SCAN_PORT, GPIO_SCAN_A_PIN | GPIO_SCAN_B_PIN | GPIO_SCAN_C_PIN);
-    // 2. 数据下发 [cite: 1]
+
+    /* 将当前扫描组的段码送入 SM16306。 */
     Drv_SM16306_Write(g_display_buffer[idx]);
-    // 3. 选通对应 COM 组
+
+    /* 数据稳定后再打开当前组的 COM 端，实现分时点亮。 */
     switch(idx) {
         case 0: std_gpio_reset_pin(GPIO_SCAN_PORT, GPIO_SCAN_A_PIN); break;
         case 1: std_gpio_reset_pin(GPIO_SCAN_PORT, GPIO_SCAN_B_PIN); break;
@@ -780,6 +917,7 @@ void Task_DisplayUpdate(void) {
 #if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_SM_SCAN
     /* 非扫描模式（QS500 起步阶段）:
      * 不操作 GPIO 扫描口，改为通过 U7 的 OUT3-13/14/15 进行组选通。
+     * 这里每一轮只选通 DA/DB/DC 中的一组，三组轮转完成一次完整刷新。
      */
     static uint8_t idx = 0;
     uint16_t scan_sel;
@@ -791,15 +929,18 @@ void Task_DisplayUpdate(void) {
 
     uint16_t u4_data = g_qs500_scan_u4[idx];
     uint16_t u2_data = g_qs500_scan_u2[idx];
-    /* U7 基础数据（不含 DA/DB/DC 组选通信号） */
+
+    /* U7 基础数据（不含 DA/DB/DC 组选通信号）。
+     * 先清掉扫描选择位，再按当前 idx 叠加目标组选通信号。
+     */
     uint16_t u7_base = (uint16_t)(g_qs500_scan_u7[idx] & (uint16_t)(~QS500_SCAN_SEL_MASK));
 
 #if FEATURE_QS500_SCAN_BLANKING
-    /* 先发送全组关闭帧，消除切组残影 */
+    /* 先发送全组关闭帧，消除切组残影。 */
     Drv_SM16306_WriteChain3(u4_data, u2_data, u7_base);
 #endif
 
-    /* 再发送目标组选通帧 */
+    /* 再发送目标组选通帧：U4/U2/U7 业务数据 + 当前扫描组选择位。 */
     uint16_t u7_data = (uint16_t)(u7_base | scan_sel);
     Drv_SM16306_WriteChain3(u4_data, u2_data, u7_data);
 
@@ -812,14 +953,26 @@ void Task_DisplayUpdate(void) {
 
 /**
  * @brief 自动大灯逻辑任务
- * @note 建议调度周期：50ms - 100ms
+ * @note 建议调度周期：50ms - 100ms。该任务只维护大灯输出和大灯图标状态，
+ *       正常显示缓存仍由 App_UI_Logic_Task() 统一生成。
+ *
+ * 启用自动大灯时：
+ * 1. 读取滤波后的光敏 ADC 电压；
+ * 2. 低于开灯阈值立即开灯；
+ * 3. 高于关灯阈值后启动延时，持续满足条件才关灯；
+ * 4. 条件回落时取消关灯延时。
+ *
+ * 未启用自动大灯时：
+ * - QS500 大灯状态来自 NY8 灯测，不在本任务中改写；
+ * - 其它目标确保输出关闭，并同步清除 UI 大灯图标状态。
  */
 void App_Headlight_Control_Task(void) {
 #if !(FEATURE_HEADLIGHT_CONTROL && FEATURE_LIGHT_SENSOR_ADC)
 #if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_NY8_LAMP
-    /* QS500：大灯来源改为 NY8 DAT，上层不再从 ADC 链路改写该状态 */
+    /* QS500：大灯来源改为 NY8 DAT，上层不再从 ADC 链路改写该状态。 */
     return;
 #else
+    /* 未启用自动大灯时，确保硬件大灯输出关闭，并同步清除 UI 图标状态。 */
     if (s_is_lamp_on) {
         std_gpio_reset_pin(GPIO_HEADLIGHT_PORT, GPIO_HEADLIGHT_PIN);
         s_is_lamp_on = false;
@@ -830,13 +983,17 @@ void App_Headlight_Control_Task(void) {
     return;
 #endif
 #else
-    uint32_t v_light = bsp_adc_get_filtered_voltage(); // 获取滤波后的电压 (mV)
+    /* 自动大灯模式：
+     * 光敏/电压 ADC 值低于开灯阈值时立即开灯；
+     * 高于关灯阈值后需要持续 HEADLIGHT_OFF_DELAY_MS 才关灯，避免短暂光照变化导致闪烁。
+     */
+    uint32_t v_light = bsp_adc_get_filtered_voltage();
     uint32_t current_time = sys_tick_1ms;
 
     if (!s_is_lamp_on) {
-        // 如果灯是关的，电压低于 1.4V (1400) 则开灯
+        /* 如果灯是关的，电压低于开灯阈值则立即开灯。 */
         if (v_light < HEADLIGHT_ON_THRESHOLD_MV) {
-            std_gpio_set_pin(GPIO_HEADLIGHT_PORT, GPIO_HEADLIGHT_PIN); // 高电平开大灯
+            std_gpio_set_pin(GPIO_HEADLIGHT_PORT, GPIO_HEADLIGHT_PIN);
             s_is_lamp_on = true;
             s_is_lamp_off_pending = false;
 #if !defined(PROJECT_TARGET_QS500)
@@ -845,13 +1002,14 @@ void App_Headlight_Control_Task(void) {
         }
     } 
     else {
-        // 如果灯是开的，电压高于 2V (2000mV) 持续 5 秒才关灯
+        /* 如果灯是开的，电压高于关灯阈值持续一段时间才关灯。 */
         if (v_light > HEADLIGHT_OFF_THRESHOLD_MV) {
             if (!s_is_lamp_off_pending) {
+                /* 第一次满足关灯条件时只记录起点，不立刻关灯。 */
                 s_lamp_off_start_ms = current_time;
                 s_is_lamp_off_pending = true;
             } else if ((current_time - s_lamp_off_start_ms) >= HEADLIGHT_OFF_DELAY_MS) {
-                std_gpio_reset_pin(GPIO_HEADLIGHT_PORT, GPIO_HEADLIGHT_PIN); // 低电平关大灯
+                std_gpio_reset_pin(GPIO_HEADLIGHT_PORT, GPIO_HEADLIGHT_PIN);
                 s_is_lamp_on = false;
                 s_is_lamp_off_pending = false;
 #if !defined(PROJECT_TARGET_QS500)
@@ -859,6 +1017,7 @@ void App_Headlight_Control_Task(void) {
 #endif
             }
         } else {
+            /* 光照条件又回到开灯区间，取消关灯倒计时。 */
             s_is_lamp_off_pending = false;
         }
     }

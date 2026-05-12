@@ -1,3 +1,7 @@
+/**
+ * @file drv_sm16306.h
+ * @brief SM16306 LED 驱动芯片接口。
+ */
 #ifndef __DRV_SM16306_H
 #define __DRV_SM16306_H
 
