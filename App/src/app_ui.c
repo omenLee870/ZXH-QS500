@@ -1,5 +1,6 @@
 #include "app_ui.h"
 #include "app_nfc.h"
+#include "app_work.h"
 #include "yxt_proto.h"
 #include "drv_ny8_lamp.h"
 #include "drv_sm16306.h"
@@ -411,6 +412,48 @@ void App_UI_Logic_Task(void) {
         default:
             break;
     }
+
+#if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_NFC_WS1850
+    {
+        App_Work_Mode_t work_mode = App_Work_GetMode();
+        static uint8_t s_learn_blink_cnt = 0U;
+
+        if (work_mode == APP_WORK_MODE_OFF) {
+            g_qs500_scan_u4[QS500_GROUP_DA] = 0U;
+            g_qs500_scan_u4[QS500_GROUP_DB] = 0U;
+            g_qs500_scan_u4[QS500_GROUP_DC] = 0U;
+            g_qs500_scan_u2[QS500_GROUP_DA] = 0U;
+            g_qs500_scan_u2[QS500_GROUP_DB] = 0U;
+            g_qs500_scan_u2[QS500_GROUP_DC] = 0U;
+            g_qs500_scan_u7[QS500_GROUP_DA] = 0U;
+            g_qs500_scan_u7[QS500_GROUP_DB] = 0U;
+            g_qs500_scan_u7[QS500_GROUP_DC] = 0U;
+            return;
+        }
+
+        if (work_mode == APP_WORK_MODE_LEARN_CARD) {
+            uint16_t u4_da = (uint16_t)(QS500_DA_READY_1 | QS500_DA_READY_2);
+            uint16_t u2_da = QS500_DA_SOC_LABEL;
+            uint16_t u2_db = 0U;
+
+            s_learn_blink_cnt++;
+            if ((s_learn_blink_cnt % 20U) < 10U) {
+                u2_db |= QS500_DB_NFC_ICON;
+            }
+
+            g_qs500_scan_u4[QS500_GROUP_DA] = u4_da;
+            g_qs500_scan_u4[QS500_GROUP_DB] = 0U;
+            g_qs500_scan_u4[QS500_GROUP_DC] = 0U;
+            g_qs500_scan_u2[QS500_GROUP_DA] = u2_da;
+            g_qs500_scan_u2[QS500_GROUP_DB] = u2_db;
+            g_qs500_scan_u2[QS500_GROUP_DC] = 0U;
+            g_qs500_scan_u7[QS500_GROUP_DA] = 0U;
+            g_qs500_scan_u7[QS500_GROUP_DB] = 0U;
+            g_qs500_scan_u7[QS500_GROUP_DC] = 0U;
+            return;
+        }
+    }
+#endif
 
     uint8_t target_speed = g_yxt_data.speed;
     uint8_t display_soc = g_yxt_data.soc;

@@ -1,5 +1,6 @@
 #include "scheduler.h"
 #include "sys_config.h"
+#include "app_work.h"
 #if FEATURE_QS500_NY8_LAMP
 #include "drv_ny8_lamp.h"
 #endif
@@ -44,6 +45,7 @@ static Task_t task_list[] = {
 #if FEATURE_QS500_NFC_WS1850
     {Drv_WS1850_Task,       20,       0},  // WS1850 轮询/在线状态维护
     {App_NFC_Task,          20,       0},  // NFC 白名单/学卡/匹配业务
+    {App_Work_Task,         20,       0},  // App业务总状态机
 #endif
 #if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_SOC_FROM_ADC
     {bsp_adc_battery_update_100ms, 100, 0}, // ADC电池电压处理：100ms
@@ -64,6 +66,7 @@ void Scheduler_Init(void) {
 #if FEATURE_QS500_NFC_WS1850
     Drv_WS1850_Init();
     App_NFC_Init();
+    App_Work_Init();
 #endif
     for (int i = 0; i < TASK_COUNT; i++) {
         task_list[i].last_run_time = current_time;
