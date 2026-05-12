@@ -34,6 +34,7 @@ App_NFC_BizStatus_t g_app_nfc_biz_status = {0};
 static App_NFC_WhitelistSlot_t s_nfc_whitelist[APP_NFC_WHITELIST_SLOT_MAX] = {0};
 static uint8_t s_nfc_store_buf[APP_NFC_STORE_TOTAL_SIZE] = {0};
 static App_NFC_AuthState_t s_nfc_candidate_state = APP_NFC_AUTH_IDLE;
+static App_NFC_Event_t s_nfc_pending_event = APP_NFC_EVENT_NONE;
 static uint8_t s_nfc_candidate_count = 0U;
 static uint32_t s_nfc_match_cmd_until_ms = 0U;
 static uint32_t s_nfc_unmatch_cmd_until_ms = 0U;
@@ -250,6 +251,7 @@ void App_NFC_Init(void)
     memset(&g_app_nfc_biz_status, 0, sizeof(g_app_nfc_biz_status));
     g_app_nfc_biz_status.auth_state = APP_NFC_AUTH_IDLE;
     s_nfc_candidate_state = APP_NFC_AUTH_IDLE;
+    s_nfc_pending_event = APP_NFC_EVENT_NONE;
     s_nfc_candidate_count = 0U;
     s_nfc_match_cmd_until_ms = 0U;
     s_nfc_unmatch_cmd_until_ms = 0U;
@@ -300,10 +302,12 @@ void App_NFC_Task(void)
             (g_app_nfc_biz_status.auth_state != current_state)) {
             g_app_nfc_biz_status.auth_state = current_state;
             if (current_state == APP_NFC_AUTH_MATCH) {
+                s_nfc_pending_event = APP_NFC_EVENT_MATCH;
                 g_app_nfc_biz_status.match_cmd_active = true;
                 g_app_nfc_biz_status.unmatch_cmd_active = false;
                 s_nfc_match_cmd_until_ms = now_ms + WS1850_CMD_PULSE_MS;
             } else {
+                s_nfc_pending_event = APP_NFC_EVENT_UNMATCH;
                 g_app_nfc_biz_status.unmatch_cmd_active = true;
                 g_app_nfc_biz_status.match_cmd_active = false;
                 s_nfc_unmatch_cmd_until_ms = now_ms + WS1850_CMD_PULSE_MS;
@@ -353,6 +357,13 @@ bool App_NFC_IsCardUnmatched(void)
     return (g_app_nfc_biz_status.auth_state == APP_NFC_AUTH_UNMATCH);
 }
 
+App_NFC_Event_t App_NFC_PopEvent(void)
+{
+    App_NFC_Event_t ev = s_nfc_pending_event;
+    s_nfc_pending_event = APP_NFC_EVENT_NONE;
+    return ev;
+}
+
 uint8_t App_NFC_GetWhitelistCount(void)
 {
     return g_app_nfc_biz_status.slot_count;
@@ -374,6 +385,7 @@ void App_NFC_ExitLearnMode(void) {}
 void App_NFC_ClearWhitelist(void) {}
 bool App_NFC_IsCardMatched(void) { return false; }
 bool App_NFC_IsCardUnmatched(void) { return false; }
+App_NFC_Event_t App_NFC_PopEvent(void) { return APP_NFC_EVENT_NONE; }
 uint8_t App_NFC_GetWhitelistCount(void) { return 0U; }
 const App_NFC_WhitelistSlot_t *App_NFC_GetWhitelistSlots(void) { return NULL; }
 

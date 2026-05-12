@@ -22,6 +22,12 @@ typedef enum {
     APP_NFC_AUTH_UNMATCH = 2
 } App_NFC_AuthState_t;
 
+typedef enum {
+    APP_NFC_EVENT_NONE = 0,
+    APP_NFC_EVENT_MATCH = 1,
+    APP_NFC_EVENT_UNMATCH = 2
+} App_NFC_Event_t;
+
 typedef struct {
     bool learn_mode;
     uint32_t learn_deadline_ms;
@@ -41,6 +47,7 @@ void App_NFC_ExitLearnMode(void);
 void App_NFC_ClearWhitelist(void);
 bool App_NFC_IsCardMatched(void);
 bool App_NFC_IsCardUnmatched(void);
+App_NFC_Event_t App_NFC_PopEvent(void);
 uint8_t App_NFC_GetWhitelistCount(void);
 const App_NFC_WhitelistSlot_t *App_NFC_GetWhitelistSlots(void);
 

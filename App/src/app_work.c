@@ -111,20 +111,19 @@ void App_Work_Task(void)
     bool adc_power_on = App_Work_IsAdcPowerOn();
 
 #if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_NFC_WS1850
-    bool is_matched = App_NFC_IsCardMatched();
     bool learn_done = (!g_app_nfc_biz_status.learn_mode) && (App_NFC_GetWhitelistCount() > 0U);
-    bool card_swipe_cmd = g_app_nfc_biz_status.match_cmd_active;
+    App_NFC_Event_t nfc_event = App_NFC_PopEvent();
+    bool card_match_event = (nfc_event == APP_NFC_EVENT_MATCH);
 #else
-    bool is_matched = false;
     bool learn_done = false;
-    bool card_swipe_cmd = false;
+    bool card_match_event = false;
 #endif
 
     switch (g_app_work_status.mode) {
         case APP_WORK_MODE_OFF:
             if (s_app_work_req_enter_learn) {
                 next_mode = APP_WORK_MODE_LEARN_CARD;
-            } else if (card_swipe_cmd || adc_power_on || is_matched) {
+            } else if (card_match_event || adc_power_on) {
                 next_mode = APP_WORK_MODE_WORK;
             } else {
                 next_mode = App_Work_SelectStandbyMode();
@@ -144,14 +143,14 @@ void App_Work_Task(void)
                 next_mode = APP_WORK_MODE_ERROR;
             } else if (s_app_work_req_enter_learn) {
                 next_mode = APP_WORK_MODE_LEARN_CARD;
-            } else if ((!adc_power_on) || card_swipe_cmd) {
+            } else if ((!adc_power_on) || card_match_event) {
                 next_mode = APP_WORK_MODE_OFF;
             }
             break;
 
         case APP_WORK_MODE_ERROR:
         default:
-            if ((!adc_power_on) || card_swipe_cmd) {
+            if ((!adc_power_on) || card_match_event) {
                 next_mode = APP_WORK_MODE_OFF;
             }
             break;
