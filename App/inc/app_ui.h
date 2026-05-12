@@ -15,6 +15,7 @@ void App_UI_Init(void);
  * @brief 进入开机显示动画，可供上电或其它入口触发
  */
 void App_UI_EnterBootDisplay(void);
+void App_UI_EnterSelfTest(void);
 
 /**
  * @brief UI 逻辑刷新任务 (由调度器以较低频率调用，如 50ms)

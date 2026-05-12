@@ -302,6 +302,12 @@ void App_UI_EnterBootDisplay(void) {
 #endif
 }
 
+void App_UI_EnterSelfTest(void) {
+    s_poweron_selftest_active = true;
+    s_poweron_selftest_start_ms = sys_tick_1ms;
+    s_boot_display_active = false;
+}
+
 void App_UI_Init(void) {
     if (s_ui_is_inited) return; // 避免重复初始化
 
