@@ -11,13 +11,13 @@
 #define BSP_FLASH_PAGE_SIZE             (512U)
 #endif
 
-/* 默认给业务参数预留末尾 4KB（0x5000~0x5FFF）；可在 target_xxx.h 覆盖 */
+/* 默认给业务参数预留末尾 1 页（24KB器件末页 0x5E00~0x5FFF）；可在 target_xxx.h 覆盖 */
 #ifndef BSP_FLASH_USER_START_ADDR
-#define BSP_FLASH_USER_START_ADDR       (0x00005000UL)
+#define BSP_FLASH_USER_START_ADDR       (0x00005E00UL)
 #endif
 
 #ifndef BSP_FLASH_USER_SIZE
-#define BSP_FLASH_USER_SIZE             (0x00001000UL)
+#define BSP_FLASH_USER_SIZE             (BSP_FLASH_PAGE_SIZE)
 #endif
 
 #define BSP_FLASH_USER_END_ADDR         (BSP_FLASH_USER_START_ADDR + BSP_FLASH_USER_SIZE)

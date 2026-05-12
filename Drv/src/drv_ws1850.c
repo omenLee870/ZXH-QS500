@@ -150,7 +150,9 @@ extern volatile uint32_t sys_tick_1ms;
 #if FEATURE_QS500_NFC_WS1850
 static uint32_t s_last_link_poll_ms = 0U;
 static uint32_t s_last_card_poll_ms = 0U;
+#if (WS1850_PROTOCOL_SELECT == WS1850_PROTOCOL_TYPE_B)
 static uint8_t s_fwi = 4U;
+#endif
 
 static void WS1850_I2C_Delay(void)
 {
@@ -299,6 +301,7 @@ static bool WS1850_AntennaOn(void)
     return Drv_WS1850_WriteReg(WS1850_REG_TX_CONTROL, val);
 }
 
+#if (WS1850_PROTOCOL_SELECT == WS1850_PROTOCOL_TYPE_A)
 static bool WS1850_ConfigTypeA(void)
 {
     if (!WS1850_ClearBitMask(WS1850_REG_STATUS2, WS1850_BIT3)) return false;
@@ -315,7 +318,7 @@ static bool WS1850_ConfigTypeA(void)
     if (!WS1850_SetTmo(4U)) return false;
     return WS1850_AntennaOn();
 }
-
+#else
 static bool WS1850_ConfigTypeB(void)
 {
     if (!Drv_WS1850_WriteReg(WS1850_REG_STATUS2, 0x00U)) return false;
@@ -335,6 +338,7 @@ static bool WS1850_ConfigTypeB(void)
     if (!WS1850_SetTmo(5U)) return false;
     return WS1850_AntennaOn();
 }
+#endif
 
 static bool WS1850_ResetAndConfigure(void)
 {
@@ -363,12 +367,15 @@ static bool WS1850_ResetAndConfigure(void)
     if (!WS1850_ConfigTypeB()) return false;
 #endif
 
+#if (WS1850_PROTOCOL_SELECT == WS1850_PROTOCOL_TYPE_B)
     s_fwi = 4U;
+#endif
     WS1850_ResetCardInfo();
     WS1850_SetError(WS1850_ERR_NONE);
     return true;
 }
 
+#if (WS1850_PROTOCOL_SELECT == WS1850_PROTOCOL_TYPE_A)
 static void WS1850_CalcCrcA(const uint8_t *buf, uint8_t len, uint8_t *crc_l, uint8_t *crc_h)
 {
     uint16_t crc = 0x6363U;
@@ -381,6 +388,7 @@ static void WS1850_CalcCrcA(const uint8_t *buf, uint8_t len, uint8_t *crc_l, uin
     *crc_l = (uint8_t)(crc & 0xFFU);
     *crc_h = (uint8_t)((crc >> 8U) & 0xFFU);
 }
+#endif
 
 static WS1850_ProtoStatus_t WS1850_TransceiveEx(const uint8_t *tx_buf,
                                                 uint8_t tx_len,
@@ -473,6 +481,7 @@ static WS1850_ProtoStatus_t WS1850_Transceive(const uint8_t *tx_buf,
     return WS1850_TransceiveEx(tx_buf, tx_len, 0U, rx_buf, rx_len, rx_bits);
 }
 
+#if (WS1850_PROTOCOL_SELECT == WS1850_PROTOCOL_TYPE_A)
 static WS1850_ProtoStatus_t WS1850_RequestA(uint8_t atqa[2])
 {
     uint8_t tx = WS1850_PICC_REQALL;
@@ -563,6 +572,7 @@ static WS1850_ProtoStatus_t WS1850_ReadTypeA(uint8_t *uid, uint8_t *uid_len)
     return WS1850_PROTO_OK;
 }
 
+#else
 static WS1850_ProtoStatus_t WS1850_RequestB(uint8_t req_code, uint8_t afi, uint8_t n_slot, uint8_t *atqb, uint8_t *atqb_len)
 {
     uint8_t frame[3];
@@ -635,6 +645,7 @@ static WS1850_ProtoStatus_t WS1850_ReadTypeB(uint8_t *uid, uint8_t *uid_len, uin
     return st;
 }
 
+#endif
 static void WS1850_SetCardDetected(uint32_t now_ms,
                                    uint8_t protocol,
                                    const uint8_t *uid,

@@ -129,6 +129,10 @@
 #define WS1850_PROTOCOL_TYPE_A          (1U)
 #define WS1850_PROTOCOL_TYPE_B          (2U)
 #define WS1850_PROTOCOL_SELECT          WS1850_PROTOCOL_TYPE_A
+/* BSP Flash 业务参数区：保留末页 512B (0x5E00~0x5FFF) */
+#define BSP_FLASH_PAGE_SIZE             (512U)
+#define BSP_FLASH_USER_START_ADDR       (0x00005E00UL)
+#define BSP_FLASH_USER_SIZE             (BSP_FLASH_PAGE_SIZE)
 /* 可调射频参数（沿用旧工程默认） */
 #define WS1850_CFG_GSN                  (0x88U)
 #define WS1850_CFG_CWGSP                (0x20U)
