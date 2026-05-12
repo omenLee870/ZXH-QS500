@@ -109,6 +109,25 @@
 #define NY8_DAT_FOG_BIT                 (3U)
 #define NY8_DAT_HEADLIGHT_BIT           (5U)
 
+/* NFC（WS1850T）I2C 接口与复位脚
+ * 网表：PB3=SCL，PB4=SDA，PA0=NRSTPD（用于WS1850复位）
+ */
+#define FEATURE_QS500_NFC_WS1850        (1U)
+#define GPIO_NFC_RST_PORT               GPIOA
+#define GPIO_NFC_RST_PIN                GPIO_PIN_0
+#define GPIO_NFC_SCL_PORT               GPIOB
+#define GPIO_NFC_SCL_PIN                GPIO_PIN_3
+#define GPIO_NFC_SDA_PORT               GPIOB
+#define GPIO_NFC_SDA_PIN                GPIO_PIN_4
+/* WS1850 bit-bang I2C/时序参数 */
+#define WS1850_I2C_DELAY_US             (2U)
+#define WS1850_RESET_LOW_MS             (1U)
+#define WS1850_RESET_RECOVER_MS         (5U)
+#define WS1850_POLL_INTERVAL_MS         (200U)
+/* 可调射频参数（沿用旧工程默认） */
+#define WS1850_CFG_GSN                  (0x88U)
+#define WS1850_CFG_CWGSP                (0x20U)
+
 /* 扫描组供电控制（待第二阶段驱动适配）
  * QS500 扫描路径与 TLGX 不同，第一阶段先关闭 GPIO 扫描控制。
  */

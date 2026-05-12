@@ -76,6 +76,29 @@ void BSP_GPIO_Init(void)
     std_gpio_init(GPIO_NY8_DAT_PORT, &gpio_init);
 #endif
 
+#if FEATURE_QS500_NFC_WS1850
+    // 初始化 WS1850 复位脚
+    gpio_init.pin         = GPIO_NFC_RST_PIN;
+    gpio_init.mode        = GPIO_MODE_OUTPUT;
+    gpio_init.output_type = GPIO_OUTPUT_PUSHPULL;
+    gpio_init.pull        = GPIO_NOPULL;
+    std_gpio_init(GPIO_NFC_RST_PORT, &gpio_init);
+    std_gpio_set_pin(GPIO_NFC_RST_PORT, GPIO_NFC_RST_PIN);
+
+    // 初始化 WS1850 I2C 引脚（开漏输出，外部上拉）
+    gpio_init.pin         = GPIO_NFC_SCL_PIN;
+    gpio_init.mode        = GPIO_MODE_OUTPUT;
+    gpio_init.output_type = GPIO_OUTPUT_OPENDRAIN;
+    gpio_init.pull        = GPIO_NOPULL;
+    std_gpio_init(GPIO_NFC_SCL_PORT, &gpio_init);
+
+    gpio_init.pin         = GPIO_NFC_SDA_PIN;
+    std_gpio_init(GPIO_NFC_SDA_PORT, &gpio_init);
+
+    std_gpio_set_pin(GPIO_NFC_SCL_PORT, GPIO_NFC_SCL_PIN);
+    std_gpio_set_pin(GPIO_NFC_SDA_PORT, GPIO_NFC_SDA_PIN);
+#endif
+
     // 初始化光敏采样引脚（可选）
 #if FEATURE_LIGHT_SENSOR_ADC
     gpio_init.pin         = GPIO_ADC_PIN;

@@ -61,6 +61,8 @@
 #define YXT_INPUT_INVERTED              (1U)
 /* TLGX 不使用 NY8 灯测 DAT 输入 */
 #define FEATURE_QS500_NY8_LAMP          (0U)
+/* TLGX 不使用 WS1850 NFC */
+#define FEATURE_QS500_NFC_WS1850        (0U)
 
 /* 扫描组供电控制（COM端 - PMOS控制） */
 #define FEATURE_GPIO_SCAN               (1U)

@@ -45,6 +45,9 @@
 #ifndef FEATURE_QS500_NY8_LAMP
 #define FEATURE_QS500_NY8_LAMP (0U)
 #endif
+#ifndef FEATURE_QS500_NFC_WS1850
+#define FEATURE_QS500_NFC_WS1850 (0U)
+#endif
 
 /* 可选：是否启用 GPIO 扫描组选通（TLGX=1，QS500 初期可设为0） */
 #ifndef FEATURE_GPIO_SCAN
@@ -89,6 +92,26 @@
     #endif
     #ifndef GPIO_NY8_DAT_PIN
     #error "GPIO_NY8_DAT_PIN is required when FEATURE_QS500_NY8_LAMP=1."
+    #endif
+#endif
+#if FEATURE_QS500_NFC_WS1850
+    #ifndef GPIO_NFC_RST_PORT
+    #error "GPIO_NFC_RST_PORT is required when FEATURE_QS500_NFC_WS1850=1."
+    #endif
+    #ifndef GPIO_NFC_RST_PIN
+    #error "GPIO_NFC_RST_PIN is required when FEATURE_QS500_NFC_WS1850=1."
+    #endif
+    #ifndef GPIO_NFC_SCL_PORT
+    #error "GPIO_NFC_SCL_PORT is required when FEATURE_QS500_NFC_WS1850=1."
+    #endif
+    #ifndef GPIO_NFC_SCL_PIN
+    #error "GPIO_NFC_SCL_PIN is required when FEATURE_QS500_NFC_WS1850=1."
+    #endif
+    #ifndef GPIO_NFC_SDA_PORT
+    #error "GPIO_NFC_SDA_PORT is required when FEATURE_QS500_NFC_WS1850=1."
+    #endif
+    #ifndef GPIO_NFC_SDA_PIN
+    #error "GPIO_NFC_SDA_PIN is required when FEATURE_QS500_NFC_WS1850=1."
     #endif
 #endif
 

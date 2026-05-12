@@ -123,6 +123,30 @@
 #ifndef ADC_LIGHT_CH
 #error "ADC_LIGHT_CH is required in target config."
 #endif
+/* 可选：QS500 WS1850 NFC（默认关闭） */
+#ifndef FEATURE_QS500_NFC_WS1850
+#define FEATURE_QS500_NFC_WS1850        (0U)
+#endif
+#if FEATURE_QS500_NFC_WS1850
+    #ifndef GPIO_NFC_RST_PORT
+    #error "GPIO_NFC_RST_PORT is required when FEATURE_QS500_NFC_WS1850=1."
+    #endif
+    #ifndef GPIO_NFC_RST_PIN
+    #error "GPIO_NFC_RST_PIN is required when FEATURE_QS500_NFC_WS1850=1."
+    #endif
+    #ifndef GPIO_NFC_SCL_PORT
+    #error "GPIO_NFC_SCL_PORT is required when FEATURE_QS500_NFC_WS1850=1."
+    #endif
+    #ifndef GPIO_NFC_SCL_PIN
+    #error "GPIO_NFC_SCL_PIN is required when FEATURE_QS500_NFC_WS1850=1."
+    #endif
+    #ifndef GPIO_NFC_SDA_PORT
+    #error "GPIO_NFC_SDA_PORT is required when FEATURE_QS500_NFC_WS1850=1."
+    #endif
+    #ifndef GPIO_NFC_SDA_PIN
+    #error "GPIO_NFC_SDA_PIN is required when FEATURE_QS500_NFC_WS1850=1."
+    #endif
+#endif
 
 /* 必选：UI与大灯策略参数 */
 #ifndef UI_POWERON_SELFTEST_DURATION_MS
