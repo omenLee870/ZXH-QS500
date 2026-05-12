@@ -13,7 +13,19 @@ typedef struct {
     uint32_t err_count;
 } WS1850_Status_t;
 
+typedef struct {
+    bool present;
+    uint8_t protocol; /* 0=none, 1=TypeA, 2=TypeB */
+    uint8_t atqb[16];
+    uint8_t atqb_len;
+    uint8_t uid[10];
+    uint8_t uid_len;
+    uint8_t last_proto_status;
+    uint32_t last_seen_ms;
+} WS1850_CardInfo_t;
+
 extern WS1850_Status_t g_ws1850_status;
+extern WS1850_CardInfo_t g_ws1850_card_info;
 
 void Drv_WS1850_Init(void);
 void Drv_WS1850_Task(void);

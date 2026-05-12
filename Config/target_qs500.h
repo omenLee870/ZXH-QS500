@@ -124,6 +124,11 @@
 #define WS1850_RESET_LOW_MS             (1U)
 #define WS1850_RESET_RECOVER_MS         (5U)
 #define WS1850_POLL_INTERVAL_MS         (200U)
+#define WS1850_CARD_POLL_INTERVAL_MS    (60U)
+#define WS1850_CARD_LOST_TIMEOUT_MS     (500U)
+#define WS1850_PROTOCOL_TYPE_A          (1U)
+#define WS1850_PROTOCOL_TYPE_B          (2U)
+#define WS1850_PROTOCOL_SELECT          WS1850_PROTOCOL_TYPE_A
 /* 可调射频参数（沿用旧工程默认） */
 #define WS1850_CFG_GSN                  (0x88U)
 #define WS1850_CFG_CWGSP                (0x20U)
