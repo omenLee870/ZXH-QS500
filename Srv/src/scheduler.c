@@ -5,6 +5,7 @@
 #endif
 #if FEATURE_QS500_NFC_WS1850
 #include "drv_ws1850.h"
+#include "app_nfc.h"
 #endif
 #if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_SOC_FROM_ADC
 #include "bsp_adc.h"
@@ -42,6 +43,7 @@ static Task_t task_list[] = {
 #endif
 #if FEATURE_QS500_NFC_WS1850
     {Drv_WS1850_Task,       20,       0},  // WS1850 轮询/在线状态维护
+    {App_NFC_Task,          20,       0},  // NFC 白名单/学卡/匹配业务
 #endif
 #if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_SOC_FROM_ADC
     {bsp_adc_battery_update_100ms, 100, 0}, // ADC电池电压处理：100ms
@@ -61,6 +63,7 @@ void Scheduler_Init(void) {
     uint32_t current_time = sys_tick_1ms;
 #if FEATURE_QS500_NFC_WS1850
     Drv_WS1850_Init();
+    App_NFC_Init();
 #endif
     for (int i = 0; i < TASK_COUNT; i++) {
         task_list[i].last_run_time = current_time;

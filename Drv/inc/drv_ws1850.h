@@ -24,6 +24,10 @@ typedef struct {
     uint32_t last_seen_ms;
 } WS1850_CardInfo_t;
 
+#define WS1850_PROTO_NONE             (0U)
+#define WS1850_PROTO_TYPEA            (1U)
+#define WS1850_PROTO_TYPEB            (2U)
+
 extern WS1850_Status_t g_ws1850_status;
 extern WS1850_CardInfo_t g_ws1850_card_info;
 

@@ -121,10 +121,6 @@
 #define WS1850_ISO14443B_ATTRIB         (0x1DU)
 #define WS1850_ISO14443B_FSDI           (8U)
 
-#define WS1850_PROTO_NONE               (0U)
-#define WS1850_PROTO_TYPEA              (1U)
-#define WS1850_PROTO_TYPEB              (2U)
-
 typedef enum {
     WS1850_ERR_NONE = 0,
     WS1850_ERR_NACK = 1,
@@ -824,7 +820,10 @@ void Drv_WS1850_Task(void)
         }
     }
 
-    if (!g_ws1850_status.initialized || !g_ws1850_status.online) return;
+    if (!g_ws1850_status.initialized || !g_ws1850_status.online) {
+        g_ws1850_card_info.present = false;
+        return;
+    }
 
     if ((now_ms - s_last_card_poll_ms) >= WS1850_CARD_POLL_INTERVAL_MS) {
         s_last_card_poll_ms = now_ms;

@@ -2,7 +2,7 @@
 #define __APP_CONFIG_H
 
 #include <stdint.h>
-#include "sys_config.h"
 
+#include "sys_config.h"
 
 #endif

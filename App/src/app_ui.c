@@ -1,4 +1,5 @@
 #include "app_ui.h"
+#include "app_nfc.h"
 #include "yxt_proto.h"
 #include "drv_ny8_lamp.h"
 #include "drv_sm16306.h"
@@ -584,10 +585,16 @@ void App_UI_Logic_Task(void) {
             break;
     }
 
-    /* NFC 指示：先复用 P 档状态 */
+    /* NFC 指示：使用真实 NFC 匹配状态 */
+#if FEATURE_QS500_NFC_WS1850
+    if (App_NFC_IsCardMatched()) {
+        u2_db |= QS500_DB_NFC_ICON;
+    }
+#else
     if (g_yxt_data.is_parking) {
         u2_db |= QS500_DB_NFC_ICON;
     }
+#endif
 
     /* LED3: KM 与故障灯 */
     u7_db |= QS500_DB_KM_ICON;
