@@ -8,6 +8,7 @@
 #include "sys_config.h"
 #include "app_nfc.h"
 #include "app_ui.h"
+#include "app_odo.h"
 #include "error_state.h"
 #if FEATURE_LIGHT_SENSOR_ADC
 #include "bsp_adc.h"
@@ -151,6 +152,13 @@ static void App_Work_ApplyModeEntry(App_Work_Mode_t mode)
     g_app_work_status.prev_mode = g_app_work_status.mode;
     g_app_work_status.mode = mode;
     g_app_work_status.mode_enter_ms = sys_tick_1ms;
+
+#if FEATURE_QS500_ODO
+    /* 进入 OFF 时触发一次立即保存，确保上电运行后新增里程及时落盘。 */
+    if ((mode == APP_WORK_MODE_OFF) && (g_app_work_status.prev_mode != APP_WORK_MODE_OFF)) {
+        App_ODO_RequestSaveNow();
+    }
+#endif
 
 #if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_NFC_WS1850
     if (mode == APP_WORK_MODE_LEARN_CARD) {

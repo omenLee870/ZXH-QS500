@@ -7,6 +7,7 @@
  */
 #include "app_ui.h"
 #include "app_nfc.h"
+#include "app_odo.h"
 #include "app_work.h"
 #include "yxt_proto.h"
 #include "drv_ny8_lamp.h"
@@ -101,6 +102,17 @@
 #define QS500_DA_SOC_LABEL      QS500_U2_OUT(15)  /* SOC 字样 */
 #define QS500_DB_NFC_ICON       QS500_U2_OUT(14)  /* NFC */
 
+/* SOC 数码（第6页） */
+#define QS500_SOC_HUND_ONE_MASK (QS500_U2_OUT(0) | QS500_U2_OUT(1)) /* SOC8百位，仅显示“1” */
+static const uint16_t QS500_SOC_TENS_SEG_MAP[7] = {
+    QS500_U2_OUT(2),  QS500_U2_OUT(3),  QS500_U2_OUT(4),  QS500_U2_OUT(5),
+    QS500_U2_OUT(6),  QS500_U2_OUT(7),  QS500_U2_OUT(8)
+};
+static const uint16_t QS500_SOC_ONES_SEG_MAP[7] = {
+    QS500_U2_OUT(9),  QS500_U2_OUT(10), QS500_U2_OUT(11), QS500_U2_OUT(12),
+    QS500_U2_OUT(13), QS500_U2_OUT(14), QS500_U2_OUT(15)
+};
+
 /* 电量格1~5（从低到高） */
 #define QS500_BATT_LV1          QS500_U2_OUT(7)   /* DA27 */
 #define QS500_BATT_LV2          QS500_U2_OUT(11)  /* DA2B */
@@ -117,6 +129,7 @@
                                   QS500_U2_OUT(13))
 
 /* --- LED3（U7） --- */
+#define QS500_DB_ODO_ICON       QS500_U7_OUT(10)  /* ODO */
 #define QS500_DB_KM_ICON        QS500_U7_OUT(11)  /* KM */
 #define QS500_DC_MOTOR_FAULT    QS500_U7_OUT(0)   /* 电机故障 */
 #define QS500_DC_CTRL_FAULT     QS500_U7_OUT(1)   /* 控制器故障 */
@@ -124,6 +137,24 @@
 #define QS500_DC_THROTTLE_FAULT QS500_U7_OUT(3)   /* 转把故障 */
 #define QS500_DC_LOGO_MASK      (QS500_U7_OUT(4) | QS500_U7_OUT(5) | QS500_U7_OUT(6) | \
                                  QS500_U7_OUT(7) | QS500_U7_OUT(8) | QS500_U7_OUT(9))
+
+/* 里程数码（第7页） */
+static const uint16_t QS500_MILE_HUND_SEG_MAP_DA[7] = {
+    QS500_U7_OUT(2), QS500_U7_OUT(3), QS500_U7_OUT(4), QS500_U7_OUT(5),
+    QS500_U7_OUT(6), QS500_U7_OUT(7), QS500_U7_OUT(8)
+};
+static const uint16_t QS500_MILE_TENS_SEG_MAP_DA[7] = {
+    QS500_U7_OUT(9),  QS500_U7_OUT(10), QS500_U7_OUT(11), QS500_U7_OUT(12),
+    0U,               0U,               0U
+};
+static const uint16_t QS500_MILE_TENS_SEG_MAP_DB[7] = {
+    0U,               0U,               0U,               0U,
+    QS500_U7_OUT(0),  QS500_U7_OUT(1),  QS500_U7_OUT(2)
+};
+static const uint16_t QS500_MILE_ONES_SEG_MAP_DB[7] = {
+    QS500_U7_OUT(3), QS500_U7_OUT(4), QS500_U7_OUT(5), QS500_U7_OUT(6),
+    QS500_U7_OUT(7), QS500_U7_OUT(8), QS500_U7_OUT(9)
+};
 
 static const uint16_t QS500_SPD_DIGIT_MASK[10] = {
     QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_C | QS500_SPD_SEG_D | QS500_SPD_SEG_E | QS500_SPD_SEG_F,
@@ -213,6 +244,10 @@ static const uint16_t QS500_GEAR_DIGIT_MASK[10] = {
 #endif
 #ifndef UI_BOOT_SOC_HOLD_MS
 #define UI_BOOT_SOC_HOLD_MS      1000U
+#endif
+#ifndef UI_BOOT_ODO_PREVIEW_MS
+/* 自检+开机动画结束后，ODO 预览显示时长（毫秒）。 */
+#define UI_BOOT_ODO_PREVIEW_MS   2000U
 #endif
 
 #ifndef UI_BOOT_SOC_ONLY
@@ -326,10 +361,167 @@ static bool s_turn_blink_on = true;
 
 /* QS500 转向灯上一次相位切换时间，单位 ms。 */
 static uint32_t s_turn_blink_last_ms = 0;
+
+/* QS500 里程显示阶段状态：false=尚未开始，true=已进入 ODO/TRIP 阶段控制。 */
+static bool s_qs500_mileage_phase_started = false;
+
+/* QS500 里程显示阶段起始时间戳（ms），用于控制 ODO 预览 2 秒后切到 TRIP。 */
+static uint32_t s_qs500_mileage_phase_start_ms = 0U;
 #endif
 
 /* 系统 1ms Tick，由 BSP 定时器维护，供 UI 动画、闪烁和延时判断使用。 */
 extern volatile uint32_t sys_tick_1ms;
+
+#if defined(PROJECT_TARGET_QS500)
+/* 里程数字中“空白位”标记，表示该位不显示（用于抑制前导 0）。 */
+#define QS500_DIGIT_BLANK        (0xFFU)
+
+/* 七段码位图（bit0~bit6 对应 a~g），用于把 0~9 统一映射到不同数码位置。 */
+static const uint8_t QS500_DIGIT_SEG_PATTERN[10] = {
+    0x3FU, 0x06U, 0x5BU, 0x4FU, 0x66U, 0x6DU, 0x7DU, 0x07U, 0x7FU, 0x6FU
+};
+
+/**
+ * @brief 将 0~9 的标准七段码通过指定段位映射表转换成目标位图。
+ * @param digit 数字 0~9。
+ * @param seg_map 7 段映射表，索引 0~6 对应 a~g。
+ * @retval uint16_t 当前数码位需要点亮的掩码。
+ */
+static uint16_t QS500_BuildDigitMaskByMap(uint8_t digit, const uint16_t seg_map[7])
+{
+    uint16_t mask = 0U;
+    uint8_t i;
+    uint8_t pattern;
+
+    if (digit > 9U) {
+        return 0U;
+    }
+
+    pattern = QS500_DIGIT_SEG_PATTERN[digit];
+    for (i = 0U; i < 7U; i++) {
+        if ((pattern & (uint8_t)(1U << i)) != 0U) {
+            mask |= seg_map[i];
+        }
+    }
+    return mask;
+}
+
+/**
+ * @brief 把 km 整数格式化为 5 位数字并抑制前导 0。
+ * @param km_val 输入公里值（仅取最低 5 位）。
+ * @param digits5 输出 5 位数组，元素范围 0~9 或 QS500_DIGIT_BLANK。
+ * @note 规则：仅保留最高 5 位；前导 0 置空白，但至少保留个位显示 0。
+ */
+static void QS500_FormatKmTo5Digits(uint32_t km_val, uint8_t digits5[5])
+{
+    uint8_t idx;
+    uint32_t value = km_val % 100000UL;
+    bool non_zero_seen = false;
+
+    for (idx = 0U; idx < 5U; idx++) {
+        digits5[idx] = 0U;
+    }
+
+    for (idx = 5U; idx > 0U; idx--) {
+        digits5[idx - 1U] = (uint8_t)(value % 10UL);
+        value /= 10UL;
+    }
+
+    for (idx = 0U; idx < 4U; idx++) {
+        if (digits5[idx] != 0U) {
+            non_zero_seen = true;
+        }
+        if (!non_zero_seen) {
+            digits5[idx] = QS500_DIGIT_BLANK;
+        }
+    }
+}
+
+/**
+ * @brief 把 SOC 百分比格式化成三位十进制并抑制无效前导 0。
+ * @param soc_percent SOC 百分比，范围 0~100（超范围会被限幅）。
+ * @param digits3 输出三位数字：百位/十位/个位，元素为 0~9 或 QS500_DIGIT_BLANK。
+ * @note 规则：
+ *       1) 100 显示为 "100"；
+ *       2) 0~99 显示为两位或一位（前导 0 空白）；
+ *       3) 0 显示为 "0"（十位、百位置空）。
+ */
+static void QS500_FormatSocPercentTo3Digits(uint8_t soc_percent, uint8_t digits3[3])
+{
+    uint8_t val = soc_percent;
+    uint8_t hundreds;
+    uint8_t tens;
+    uint8_t ones;
+
+    if (val > 100U) {
+        val = 100U;
+    }
+
+    hundreds = (uint8_t)(val / 100U);
+    tens = (uint8_t)((val / 10U) % 10U);
+    ones = (uint8_t)(val % 10U);
+
+    digits3[0] = (hundreds > 0U) ? hundreds : QS500_DIGIT_BLANK;
+    if (digits3[0] != QS500_DIGIT_BLANK) {
+        digits3[1] = tens;
+    } else {
+        digits3[1] = (tens > 0U) ? tens : QS500_DIGIT_BLANK;
+    }
+    digits3[2] = ones;
+}
+
+/**
+ * @brief 将里程三位数字写入 U7（百位 DA、十位 DA+DB、个位 DB）。
+ * @param digit_hund 百位数字（0~9 或 QS500_DIGIT_BLANK）。
+ * @param digit_tens 十位数字（0~9 或 QS500_DIGIT_BLANK）。
+ * @param digit_ones 个位数字（0~9 或 QS500_DIGIT_BLANK）。
+ * @param u7_da U7-DA 缓存，函数会按位叠加。
+ * @param u7_db U7-DB 缓存，函数会按位叠加。
+ */
+static void QS500_ApplyMileage3DigitsToU7(uint8_t digit_hund, uint8_t digit_tens, uint8_t digit_ones, uint16_t *u7_da, uint16_t *u7_db)
+{
+    if (digit_hund <= 9U) {
+        *u7_da |= QS500_BuildDigitMaskByMap(digit_hund, QS500_MILE_HUND_SEG_MAP_DA);
+    }
+    if (digit_tens <= 9U) {
+        *u7_da |= QS500_BuildDigitMaskByMap(digit_tens, QS500_MILE_TENS_SEG_MAP_DA);
+        *u7_db |= QS500_BuildDigitMaskByMap(digit_tens, QS500_MILE_TENS_SEG_MAP_DB);
+    }
+    if (digit_ones <= 9U) {
+        *u7_db |= QS500_BuildDigitMaskByMap(digit_ones, QS500_MILE_ONES_SEG_MAP_DB);
+    }
+}
+
+/**
+ * @brief 将 SOC 三位数字写入 U2-DC 组。
+ * @param digits3 三位数字（百位/十位/个位），元素为 0~9 或 QS500_DIGIT_BLANK。
+ * @param u2_dc U2-DC 缓存，函数会按位叠加。
+ */
+static void QS500_ApplySoc3DigitsToU2(const uint8_t digits3[3], uint16_t *u2_dc)
+{
+    if (digits3[0] != QS500_DIGIT_BLANK) {
+        *u2_dc |= QS500_SOC_HUND_ONE_MASK;
+    }
+    if (digits3[1] <= 9U) {
+        *u2_dc |= QS500_BuildDigitMaskByMap(digits3[1], QS500_SOC_TENS_SEG_MAP);
+    }
+    if (digits3[2] <= 9U) {
+        *u2_dc |= QS500_BuildDigitMaskByMap(digits3[2], QS500_SOC_ONES_SEG_MAP);
+    }
+}
+
+/**
+ * @brief 将 5 位里程数字接到里程三位区（百/十/个）。
+ * @param digits5 5 位数组，元素范围 0~9 或 QS500_DIGIT_BLANK。
+ * @param u7_da U7-DA 缓存，函数会按位叠加。
+ * @param u7_db U7-DB 缓存，函数会按位叠加。
+ * @note 当前里程显示区硬件为三位（百/十/个），这里取 digits5 的低三位进行显示。
+ */
+static void QS500_ApplyMileageDigitsToMapped3(const uint8_t digits5[5], uint16_t *u7_da, uint16_t *u7_db)
+{
+    QS500_ApplyMileage3DigitsToU7(digits5[2], digits5[3], digits5[4], u7_da, u7_db);
+}
+#endif
 
 /**
  * @brief 触发开机显示动画。
@@ -346,6 +538,9 @@ void App_UI_EnterBootDisplay(void) {
 #if defined(PROJECT_TARGET_QS500)
     s_turn_blink_on = true;
     s_turn_blink_last_ms = sys_tick_1ms;
+    /* 每次进入开机动画时复位里程显示阶段，使动画结束后重新走 ODO 预览。 */
+    s_qs500_mileage_phase_started = false;
+    s_qs500_mileage_phase_start_ms = sys_tick_1ms;
 #endif
 }
 
@@ -357,6 +552,11 @@ void App_UI_EnterSelfTest(void) {
     s_poweron_selftest_active = true;
     s_poweron_selftest_start_ms = sys_tick_1ms;
     s_boot_display_active = false;
+#if defined(PROJECT_TARGET_QS500)
+    /* 自检重新开始时，同步清零里程阶段状态。 */
+    s_qs500_mileage_phase_started = false;
+    s_qs500_mileage_phase_start_ms = sys_tick_1ms;
+#endif
 }
 
 /**
@@ -397,6 +597,9 @@ void App_UI_Init(void) {
 #if defined(PROJECT_TARGET_QS500)
     s_turn_blink_on = true;
     s_turn_blink_last_ms = sys_tick_1ms;
+    /* 上电初始化后，等待自检/动画结束再启动 ODO 预览计时。 */
+    s_qs500_mileage_phase_started = false;
+    s_qs500_mileage_phase_start_ms = sys_tick_1ms;
 #endif
 #if defined(PROJECT_TARGET_QS500)
     /* QS500 起板阶段：自检先全亮，便于快速确认 U4/U2/U7 级联链路和 DA/DB/DC 扫描链路。 */
@@ -518,6 +721,9 @@ void App_UI_Logic_Task(void) {
          * 这里不关闭 SM16306 驱动输出，只把缓存清零，后续物理扫描仍保持正常节奏。
          */
         if (work_mode == APP_WORK_MODE_OFF) {
+            /* 进入 OFF 后清除里程阶段，保证下一次上电会再次先显示 ODO 预览。 */
+            s_qs500_mileage_phase_started = false;
+            s_qs500_mileage_phase_start_ms = sys_tick_1ms;
             /* OFF 模式下可选显示“刷卡未匹配”短提示：
              * - 由 AppWork 维护 500ms 提示窗口；
              * - 这里仅负责把窗口状态映射成 NFC 图标闪烁。
@@ -542,6 +748,9 @@ void App_UI_Logic_Task(void) {
          * 这样用户能看到设备处于等待刷卡的状态，同时不显示正常行驶数据。
          */
         if (work_mode == APP_WORK_MODE_LEARN_CARD) {
+            /* 学卡模式不显示里程，离开该模式后重新走 ODO 预览。 */
+            s_qs500_mileage_phase_started = false;
+            s_qs500_mileage_phase_start_ms = sys_tick_1ms;
             uint16_t u4_da = (uint16_t)(QS500_DA_READY_1 | QS500_DA_READY_2);
             uint16_t u2_da = QS500_DA_SOC_LABEL;
             uint16_t u2_db = 0U;
@@ -647,15 +856,51 @@ void App_UI_Logic_Task(void) {
     static uint8_t ui_blink_cnt = 0U;
     ui_blink_cnt++;
 
+    /* 里程显示阶段控制：
+     * 1) 自检/开机动画后，先显示 2 秒 ODO（总里程）；
+     * 2) 之后长期显示 TRIP（小计里程）；
+     * 3) 同时维持 SOC、电池框和其它图标正常显示。
+     */
+    bool use_mileage_view = false;
+    bool show_odo_preview = false;
+    uint8_t mileage_digits5[5] = {QS500_DIGIT_BLANK, QS500_DIGIT_BLANK, QS500_DIGIT_BLANK, QS500_DIGIT_BLANK, QS500_DIGIT_BLANK};
+    uint8_t soc_digits3[3] = {QS500_DIGIT_BLANK, QS500_DIGIT_BLANK, 0U};
+    if (!s_poweron_selftest_active && !s_boot_display_active) {
+        App_Work_Mode_t ui_mode = App_Work_GetMode();
+        if ((ui_mode == APP_WORK_MODE_WORK) || (ui_mode == APP_WORK_MODE_ERROR)) {
+            if (!s_qs500_mileage_phase_started) {
+                s_qs500_mileage_phase_started = true;
+                s_qs500_mileage_phase_start_ms = sys_tick_1ms;
+            }
+
+            show_odo_preview = ((sys_tick_1ms - s_qs500_mileage_phase_start_ms) < UI_BOOT_ODO_PREVIEW_MS);
+            use_mileage_view = true;
+
+            if (show_odo_preview) {
+                /* ODO 预览：取总里程 0.1km 转 km 后显示。 */
+                QS500_FormatKmTo5Digits(App_ODO_GetTotal01km() / 10UL, mileage_digits5);
+                /* ODO 预览阶段把高两位借用到 SOC 十位/个位，组成“五位 ODO”。 */
+                soc_digits3[0] = QS500_DIGIT_BLANK;
+                soc_digits3[1] = mileage_digits5[0];
+                soc_digits3[2] = mileage_digits5[1];
+            } else {
+                /* 常显阶段：显示小计里程。 */
+                QS500_FormatKmTo5Digits(App_ODO_GetTrip01km() / 10UL, mileage_digits5);
+                /* 常显阶段恢复 SOC 百分比三位数码显示。 */
+                QS500_FormatSocPercentTo3Digits(g_yxt_data.soc_percent, soc_digits3);
+            }
+        } else {
+            s_qs500_mileage_phase_started = false;
+            s_qs500_mileage_phase_start_ms = sys_tick_1ms;
+        }
+    }
+
     uint8_t speed = current_speed;
     uint8_t speed_tens = speed / 10U;
     uint8_t speed_ones = speed % 10U;
     uint16_t u4_da = 0U, u4_db = 0U, u4_dc = 0U;
     uint16_t u2_da = 0U, u2_db = 0U, u2_dc = 0U;
     uint16_t u7_da = 0U, u7_db = 0U, u7_dc = 0U;
-
-    (void)u2_dc;
-    (void)u7_da;
 
     /* READY：一线通在线时常亮两颗 READY 灯，表示仪表已收到控制器有效数据。 */
     if (g_yxt_data.is_online) {
@@ -716,11 +961,13 @@ void App_UI_Logic_Task(void) {
     }
 
     /* 挡位图标与挡位 8 数字：gear=1~9 时显示，超过 9 时限幅到 9。 */
-    uint8_t gear = g_yxt_data.gear;
-    if (gear > 9U) gear = 9U;
-    if (gear >= 1U) {
-        u4_da |= QS500_DA_GEAR_ICON;
-        u4_da |= QS500_GEAR_DIGIT_MASK[gear];
+    {
+        uint8_t gear = g_yxt_data.gear;
+        if (gear > 9U) gear = 9U;
+        if (gear >= 1U) {
+            u4_da |= QS500_DA_GEAR_ICON;
+            u4_da |= QS500_GEAR_DIGIT_MASK[gear];
+        }
     }
 
     /* 速度双位显示：DB 组显示十位，DC 组显示个位。 */
@@ -779,8 +1026,24 @@ void App_UI_Logic_Task(void) {
     }
 #endif
 
+    /* SOC 数码：仅在里程阶段显示，避免影响上电自检/开机动画视觉。 */
+    if (use_mileage_view) {
+        QS500_ApplySoc3DigitsToU2(soc_digits3, &u2_dc);
+    }
+
     /* LED3: KM 里程单位和各类故障灯。故障位直接来自一线通解析结果。 */
+    if (use_mileage_view) {
+        /* 里程阶段在 U7 的三位区显示 ODO/TRIP。
+         * ODO 预览阶段点亮 ODO 指示；切换到 TRIP 常显后熄灭 ODO 指示。
+         */
+        QS500_ApplyMileageDigitsToMapped3(mileage_digits5, &u7_da, &u7_db);
+        if (show_odo_preview) {
+            u7_db |= QS500_DB_ODO_ICON;
+        }
+    }
+
     u7_db |= QS500_DB_KM_ICON;
+    u7_dc |= QS500_DC_LOGO_MASK;
     if (g_yxt_data.is_motor_fault) {
         u7_dc |= QS500_DC_MOTOR_FAULT;
     }

@@ -23,6 +23,8 @@
 #define FEATURE_YXT_COMM                (1U)
 #define FEATURE_LIGHT_SENSOR_ADC        (1U)
 #define FEATURE_HEADLIGHT_CONTROL       (1U)
+/* TLGX 当前不启用 ODO/TRIP 速度积分持久化模块。 */
+#define FEATURE_QS500_ODO               (0U)
 
 /* --- 驱动/协议配置 ---
  * 三个协议编号由 yxt_proto.c 识别，YXT_PROTOCOL_SELECT 决定本目标实际解析分支。

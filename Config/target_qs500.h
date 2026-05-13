@@ -25,6 +25,8 @@
 /* QS500 使用 ADC 采样“电门电量”并映射电量显示 */
 #define FEATURE_LIGHT_SENSOR_ADC        (1U)
 #define FEATURE_HEADLIGHT_CONTROL       (0U)
+/* QS500 启用基于速度积分的 ODO/TRIP 框架。 */
+#define FEATURE_QS500_ODO               (1U)
 
 /* --- 驱动/协议配置 ---
  * QS500 当前选择雅迪 1.0 一线通协议，解码分支在 yxt_proto.c 中由该宏决定。
@@ -152,6 +154,11 @@
 #define BSP_FLASH_PAGE_SIZE             (512U)
 #define BSP_FLASH_USER_START_ADDR       (0x00005E00UL)
 #define BSP_FLASH_USER_SIZE             (BSP_FLASH_PAGE_SIZE)
+/* ODO/TRIP 存储参数：
+ * 与 NFC 共用同一页，通过偏移分区避免互相覆盖。
+ */
+#define APP_ODO_FLASH_OFFSET            (128U)
+#define APP_ODO_SAVE_STEP_01KM          (1U)      /* 每0.1km置位保存请求，实际写入仅在OFF/显式请求 */
 /* 可调射频参数（沿用旧工程默认） */
 #define WS1850_CFG_GSN                  (0x88U)
 #define WS1850_CFG_CWGSP                (0x20U)

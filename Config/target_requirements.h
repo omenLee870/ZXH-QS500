@@ -24,6 +24,10 @@
 #ifndef FEATURE_HEADLIGHT_CONTROL
 #error "FEATURE_HEADLIGHT_CONTROL is required in target config."
 #endif
+/* 可选：QS500 里程积分模块，默认关闭。 */
+#ifndef FEATURE_QS500_ODO
+#define FEATURE_QS500_ODO               (0U)
+#endif
 
 /* 必选：协议与 YXT 参数。不同目标可选择不同一线通协议和速度校准参数。 */
 #ifndef YXT_PROTOCOL_SELECT

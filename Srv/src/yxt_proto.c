@@ -471,8 +471,15 @@ void YXT_Decode_Task(void) {
 
     YXT_Apply_Speed_Limit_By_Gear();
 
-    /* 5. 电量显示处理：DATA9 低 7bit 是原始 SOC 百分比，映射为 UI 显示状态。 */
-    Apply_SOC_Display(s_yxt_core.buf[9] & 0x7F);
+    /* 5. 电量显示处理：DATA9 低 7bit 是原始 SOC 百分比。 */
+    {
+        uint8_t raw_soc_percent = (uint8_t)(s_yxt_core.buf[9] & 0x7FU);
+        if (raw_soc_percent > 100U) {
+            raw_soc_percent = 100U;
+        }
+        g_yxt_data.soc_percent = raw_soc_percent;
+        Apply_SOC_Display(raw_soc_percent);
+    }
 
     /* 6. 状态位解析并刷新通信在线状态。 */
     YXT_Parse_Common_Status();
@@ -530,7 +537,14 @@ void YXT_Decode_Task(void) {
     YXT_Apply_Speed_Limit_By_Gear();
 
     /* 5. 电量显示处理。 */
-    Apply_SOC_Display(s_yxt_core.buf[9] & 0x7FU);
+    {
+        uint8_t raw_soc_percent = (uint8_t)(s_yxt_core.buf[9] & 0x7FU);
+        if (raw_soc_percent > 100U) {
+            raw_soc_percent = 100U;
+        }
+        g_yxt_data.soc_percent = raw_soc_percent;
+        Apply_SOC_Display(raw_soc_percent);
+    }
 
     /* 6. 状态位解析并刷新通信在线状态。 */
     YXT_Parse_Common_Status();
@@ -593,7 +607,14 @@ void YXT_Decode_Task(void) {
     YXT_Apply_Speed_Limit_By_Gear();
 
     /* 4. SOC 和通用状态位与另外两个协议共用解析函数。 */
-    Apply_SOC_Display(s_yxt_core.buf[9] & 0x7FU);
+    {
+        uint8_t raw_soc_percent = (uint8_t)(s_yxt_core.buf[9] & 0x7FU);
+        if (raw_soc_percent > 100U) {
+            raw_soc_percent = 100U;
+        }
+        g_yxt_data.soc_percent = raw_soc_percent;
+        Apply_SOC_Display(raw_soc_percent);
+    }
     YXT_Parse_Common_Status();
     YXT_On_Valid_Frame(now_ms);
 }

@@ -20,6 +20,7 @@
 typedef struct {
     uint8_t  speed;              /* 速度，单位 km/h，已经滤波并取整。 */
     uint8_t  gear;               /* 档位显示值，协议解析后再按目标规则映射。 */
+    uint8_t  soc_percent;        /* SOC 原始百分比 0~100（用于三位 SOC 数码显示）。 */
     uint8_t  soc;                /* SOC 显示状态，不是原始百分比，具体含义见 yxt_proto.c。 */
     uint16_t current_ma;         /* 电流字段，当前预留给后续协议扩展。 */
     bool     is_parking;         /* P 档状态。 */
