@@ -89,6 +89,8 @@
 #define QS500_SPD_SEG_E         (QS500_U4_OUT(8)  | QS500_U4_OUT(9))
 #define QS500_SPD_SEG_F         (QS500_U4_OUT(10) | QS500_U4_OUT(11))
 #define QS500_SPD_SEG_G         (QS500_U4_OUT(12) | QS500_U4_OUT(13))
+/* 速度个位显示字母 P：a、b、e、f、g 段点亮。 */
+#define QS500_SPD_CHAR_P        (QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_E | QS500_SPD_SEG_F | QS500_SPD_SEG_G)
 
 #define QS500_DB_RESERVED_2     QS500_U4_OUT(14)  /* 预留2 */
 #define QS500_DB_RESERVED_3     QS500_U4_OUT(15)  /* 预留3 */
@@ -976,9 +978,16 @@ void App_UI_Logic_Task(void) {
         }
     }
 
-    /* 速度双位显示：DB 组显示十位，DC 组显示个位。 */
-    u4_db |= QS500_SPD_DIGIT_MASK[speed_tens];
-    u4_dc |= QS500_SPD_DIGIT_MASK[speed_ones];
+    /* 速度区显示规则：
+     * 1) 非 P 档：DB=十位，DC=个位；
+     * 2) P 档：十位熄灭，仅在个位显示字母 P。
+     */
+    if (g_yxt_data.is_parking) {
+        u4_dc |= QS500_SPD_CHAR_P;
+    } else {
+        u4_db |= QS500_SPD_DIGIT_MASK[speed_tens];
+        u4_dc |= QS500_SPD_DIGIT_MASK[speed_ones];
+    }
 
     /* LED1 页固定功能位 */
     /* 速度单位 KM/H 常亮，作为正常速度显示的固定图标。 */
