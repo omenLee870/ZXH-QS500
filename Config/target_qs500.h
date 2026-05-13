@@ -98,8 +98,10 @@
 #define FEATURE_QS500_NY8_LAMP          (1U)
 #define GPIO_NY8_DAT_PORT               GPIOB
 #define GPIO_NY8_DAT_PIN                GPIO_PIN_7
+/* NY8 DAT 输入上下拉：示例工程按下拉输入工作。 */
+#define NY8_DAT_GPIO_PULL               GPIO_PULLDOWN
 /* DAT 解码参数（100us采样周期）
- * 协议：5ms低 + 250us高 同步头，后跟6bit数据（bit5先发，bit4无效）
+ * 协议：5ms低 + 250us高 同步头，后跟6bit数据（bit5先发）
  * 0: 500us低 + 250us高
  * 1: 250us低 + 500us高
  */
@@ -111,18 +113,16 @@
 #define NY8_BIT_SHORT_MAX_TICKS         (4U)
 #define NY8_BIT_LONG_MIN_TICKS          (4U)
 #define NY8_BIT_LONG_MAX_TICKS          (7U)
-#define NY8_DAT_TIMEOUT_MS              (300U)  /* 超时判离线 */
+#define NY8_DAT_TIMEOUT_MS              (60U)   /* 开关有效期：5ms周期上报，超60ms无帧判关灯/离线 */
 #define NY8_DAT_ACTIVE_HIGH             (1U)    /* bit=1 对应高电平 */
-/* 默认位映射（后续按实测可直接改这些宏）
- * 说明：
- * 1) 帧位序为 bit5..bit0（先发 bit5）
- * 2) bit4 为协议保留无效位，业务映射不要使用 bit4
+/* NY8 原始帧位映射：宏值为 frame 中真实二进制 bit 位号。
+ * 实测帧值：右转=0x10，左转=0x08，大灯=0x04，示廓=0x01，雾灯=0x20。
  */
-#define NY8_DAT_LEFT_BIT                (0U)
-#define NY8_DAT_RIGHT_BIT               (1U)
-#define NY8_DAT_MARKER_BIT              (2U)
-#define NY8_DAT_FOG_BIT                 (3U)
-#define NY8_DAT_HEADLIGHT_BIT           (5U)
+#define NY8_DAT_MARKER_BIT              (0U)    /* 000001 */
+#define NY8_DAT_HEADLIGHT_BIT           (2U)    /* 000100 */
+#define NY8_DAT_LEFT_BIT                (3U)    /* 001000 */
+#define NY8_DAT_RIGHT_BIT               (4U)    /* 010000 */
+#define NY8_DAT_FOG_BIT                 (5U)    /* 100000 */
 
 /* NFC（WS1850T）I2C 接口与复位脚
  * 网表：PB3=SCL，PB4=SDA，PA0=NRSTPD（用于WS1850复位）
@@ -185,27 +185,31 @@
  * 1 = 使用 ADC 电池电压换算后的 SOC 分档。
  * 说明：ACC 上下电检测仍始终走 ADC，不受该宏影响。
  */
-#define FEATURE_QS500_BATT_FROM_ADC     (0U)
+#define FEATURE_QS500_BATT_FROM_ADC     (1U)
 /* 按老项目方案：VBGR 反算 VDD + 分压比 + 自动电压档位。 */
 #define FEATURE_QS500_SOC_FROM_ADC      (1U)
 #define C_BAT_ADC_DIV                   (23U)   /* 分压比=(Rtop+Rbottom)/Rbottom */
+#define C_BAT_ADC_CAL_DEN               (40600U)/* 电压校准分母：57.0V实测约显示56.5V，由40960微调 */
 #define C_AUTO_VOL_RANGE                (1U)    /* 1=自动识别48/60/72V */
 #define C_AUTO_VOL_48V_MAX              (5600U) /* 单位10mV */
 #define C_AUTO_VOL_72V_MIN              (6200U) /* 单位10mV */
 #define C_BAT_DEFAULT_SET               (1U)    /* 自动识别关闭时默认60V档 */
 #define C_BAT_LEVEL_DEBOUNCE_COUNT      (30U)   /* 电量格缓变计数 */
 
-/* 48V 电池阈值（单位 10mV），低到高对应 1~4 格分界。 */
+/* 48V 电池阈值（单位 10mV），低到高对应 0~4 格分界。 */
+#define C_BAT_48V_0                     (4600U)
 #define C_BAT_48V_1                     (4650U)
 #define C_BAT_48V_2                     (4800U)
 #define C_BAT_48V_3                     (5000U)
 #define C_BAT_48V_4                     (5200U)
-/* 60V 电池阈值（单位 10mV），低到高对应 1~4 格分界。 */
+/* 60V 电池阈值（单位 10mV），低到高对应 0~4 格分界。 */
+#define C_BAT_60V_0                     (5800U)
 #define C_BAT_60V_1                     (5850U)
 #define C_BAT_60V_2                     (6100U)
 #define C_BAT_60V_3                     (6350U)
 #define C_BAT_60V_4                     (6600U)
-/* 72V 电池阈值（单位 10mV），低到高对应 1~4 格分界。 */
+/* 72V 电池阈值（单位 10mV），低到高对应 0~4 格分界。 */
+#define C_BAT_72V_0                     (7000U)
 #define C_BAT_72V_1                     (7050U)
 #define C_BAT_72V_2                     (7340U)
 #define C_BAT_72V_3                     (7670U)
@@ -227,6 +231,8 @@
 #define UI_BOOT_SOC_FAST_DELTA          (3U)
 #define UI_BOOT_SOC_FAST_STEP           (2U)
 #define UI_BOOT_SOC_HOLD_MS             (1000U)
+#define QS500_VOLTAGE_SET_PREVIEW_MS    (2000U) /* ODO 预览后显示电压档位时长 */
+#define QS500_SOC_DIGIT_ENABLE          (0U)    /* 0=正常阶段关闭 SOC 百分比三位数码 */
 /* QS500 速度显示诊断模式（临时调试）：
  * 0 = 关闭诊断，走正常业务显示；
  * 1 = 启用诊断。
@@ -238,6 +244,31 @@
 #define QS500_SPEED_DIAG_ENABLE         (0U)
 #define QS500_SPEED_DIAG_MODE           (0U)
 #define QS500_SPEED_DIAG_STEP_MS        (300U)
+/* 电压显示调试：
+ * 1 = 把电池电压显示到里程区，用于校准 ADC 电压；
+ * 0 = 恢复正常 SOC/里程业务显示。
+ */
+#define QS500_VOLTAGE_DIGIT_TEST_ENABLE (0U)
+/* NY8 帧调试显示：
+ * 1 = 速度两位显示 frame_latest(0~63)，用于观察按键是否真正发码；
+ * 0 = 速度区恢复正常速度显示。
+ */
+#define QS500_NY8_FRAME_DEBUG_ENABLE    (0U)
+/* NY8 调试视图（显示在速度两位）：
+ * 0=frame_latest(00~63)
+ * 1=rx_state*10 + stable_cnt
+ * 2=sync_low_ok_cnt
+ * 3=sync_high_ok_cnt
+ * 4=frame_ok_cnt
+ * 5=bit_err_cnt
+ * 6=last_low_ticks
+ * 7=last_high_ticks
+ * 8=pin_level(00/01)
+ * 9=edge_cnt
+ */
+#define QS500_NY8_FRAME_DEBUG_VIEW      (0U)
+/* NY8 调试显示更新周期（ms）：值越大，跳动越慢，便于肉眼观察。 */
+#define QS500_NY8_FRAME_DEBUG_STEP_MS   (500U)
 /* 自动大灯阈值（单位 mV），当前 FEATURE_HEADLIGHT_CONTROL=0 时不会参与业务。 */
 #define HEADLIGHT_ON_THRESHOLD_MV       (1500U)
 #define HEADLIGHT_OFF_THRESHOLD_MV      (2100U)

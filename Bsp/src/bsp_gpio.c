@@ -5,6 +5,12 @@
  */
 #include "bsp_gpio.h"
 
+#if FEATURE_QS500_NY8_LAMP
+#ifndef NY8_DAT_GPIO_PULL
+#define NY8_DAT_GPIO_PULL GPIO_PULLUP
+#endif
+#endif
+
 /**
  * @brief 初始化工程使用到的 GPIO。
  * @note 该函数只负责引脚模式和默认电平配置，不执行业务层状态判断。
@@ -83,7 +89,7 @@ void BSP_GPIO_Init(void)
     /* NY8 DAT 由 TIM1 100us 中断采样解码，因此这里只配置为稳定输入。 */
     gpio_init.pin         = GPIO_NY8_DAT_PIN;
     gpio_init.mode        = GPIO_MODE_INPUT;
-    gpio_init.pull        = GPIO_PULLUP;
+    gpio_init.pull        = NY8_DAT_GPIO_PULL;
     std_gpio_init(GPIO_NY8_DAT_PORT, &gpio_init);
 #endif
 

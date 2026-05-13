@@ -67,9 +67,9 @@ uint8_t bsp_adc_get_battery_set(void);       /* 0=48V,1=60V,2=72V */
 
 /**
  * @brief 获取当前电量等级。
- * @retval uint8_t 电量等级 0..4。
+ * @retval uint8_t 电量等级 0..5。
  */
-uint8_t bsp_adc_get_battery_level(void);     /* 0..4 */
+uint8_t bsp_adc_get_battery_level(void);     /* 0..5 */
 
 /**
  * @brief 获取 UI 使用的 SOC 显示状态。

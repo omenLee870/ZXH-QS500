@@ -341,6 +341,24 @@ static const uint16_t QS500_GEAR_DIGIT_MASK[10] = {
 #ifndef QS500_SPEED_DIAG_STEP_MS
 #define QS500_SPEED_DIAG_STEP_MS 300U
 #endif
+#ifndef QS500_VOLTAGE_DIGIT_TEST_ENABLE
+#define QS500_VOLTAGE_DIGIT_TEST_ENABLE 0U
+#endif
+#ifndef QS500_VOLTAGE_SET_PREVIEW_MS
+#define QS500_VOLTAGE_SET_PREVIEW_MS 2000U
+#endif
+#ifndef QS500_SOC_DIGIT_ENABLE
+#define QS500_SOC_DIGIT_ENABLE 1U
+#endif
+#ifndef QS500_NY8_FRAME_DEBUG_ENABLE
+#define QS500_NY8_FRAME_DEBUG_ENABLE 0U
+#endif
+#ifndef QS500_NY8_FRAME_DEBUG_VIEW
+#define QS500_NY8_FRAME_DEBUG_VIEW 0U
+#endif
+#ifndef QS500_NY8_FRAME_DEBUG_STEP_MS
+#define QS500_NY8_FRAME_DEBUG_STEP_MS 200U
+#endif
 #endif
 
 /* g_yxt_data.soc 映射后的显示状态：
@@ -593,6 +611,60 @@ static void QS500_ApplySoc3DigitsToU2(const uint8_t digits3[3], uint16_t *u2_dc)
     if (digits3[2] <= 9U) {
         *u2_dc |= QS500_BuildDigitMaskByMap(digits3[2], QS500_SOC_ONES_SEG_MAP);
     }
+}
+
+/**
+ * @brief 把 km 整数格式化为 6 位数字并抑制前导 0。
+ * @param km_val 输入公里值（仅取最低 6 位）。
+ * @param digits6 输出 6 位数组，元素范围 0~9 或 QS500_DIGIT_BLANK。
+ * @note 用于 QS500 启动 ODO 预览：SOC 三位 + 里程三位共同显示总里程。
+ */
+static void QS500_FormatKmTo6Digits(uint32_t km_val, uint8_t digits6[6])
+{
+    uint8_t idx;
+    uint32_t value = km_val % 1000000UL;
+    bool non_zero_seen = false;
+
+    for (idx = 0U; idx < 6U; idx++) {
+        digits6[idx] = 0U;
+    }
+
+    for (idx = 6U; idx > 0U; idx--) {
+        digits6[idx - 1U] = (uint8_t)(value % 10UL);
+        value /= 10UL;
+    }
+
+    for (idx = 0U; idx < 5U; idx++) {
+        if (digits6[idx] != 0U) {
+            non_zero_seen = true;
+        }
+        if (!non_zero_seen) {
+            digits6[idx] = QS500_DIGIT_BLANK;
+        }
+    }
+}
+
+/**
+ * @brief 将电池电压按整数 V 显示到里程十位和个位。
+ * @param voltage_10mv 电池电压，单位 10mV（例如 6200 表示 62.00V）。
+ * @param u7_da U7-DA 缓存，函数会按位叠加（写里程十位部分）。
+ * @param u7_db U7-DB 缓存，函数会按位叠加（写里程十位/个位部分）。
+ * @note 显示位序：十位->里程十位，个位->里程个位；SOC 个位和里程百位保持空白。
+ */
+static void QS500_ApplyVoltage2DigitsToOdo(uint16_t voltage_10mv, uint16_t *u7_da, uint16_t *u7_db)
+{
+    uint8_t d1;
+    uint8_t d0;
+    uint16_t voltage_v = (uint16_t)(voltage_10mv / 100U);
+
+    if (voltage_v > 99U) {
+        voltage_v = 99U;
+    }
+
+    d1 = (uint8_t)(voltage_v / 10U);
+    d0 = (uint8_t)(voltage_v % 10U);
+
+    QS500_ApplyMileage3DigitsToU7(QS500_DIGIT_BLANK, d1, d0, u7_da, u7_db);
 }
 
 /**
@@ -1017,13 +1089,18 @@ void App_UI_Logic_Task(void) {
     static uint8_t ui_blink_cnt = 0U;
     ui_blink_cnt++;
 
-    /* 里程显示阶段控制：
-     * 1) 自检/开机动画后，先显示 2 秒 ODO（总里程）；
-     * 2) 之后长期显示 TRIP（小计里程）；
-     * 3) 同时维持 SOC、电池框和其它图标正常显示。
+#if !QS500_VOLTAGE_DIGIT_TEST_ENABLE
+    /* 数码区阶段控制：
+     * 1) 自检/开机动画后，SOC 三位 + 里程三位显示 2 秒总里程 ODO；
+     * 2) 随后里程区显示 2 秒当前电压档位（48/60/72）；
+     * 3) 之后长期显示 TRIP 小计里程三位，SOC 数字按配置关闭或显示。
      */
     bool use_mileage_view = false;
-    bool show_odo_preview = false;
+    bool use_soc_digit_view = false;
+    bool show_odo_icon = false;
+    bool show_km_icon = true;
+    bool show_soc_label = false;
+    uint8_t mileage_digits3[3] = {QS500_DIGIT_BLANK, QS500_DIGIT_BLANK, QS500_DIGIT_BLANK};
     uint8_t mileage_digits5[5] = {QS500_DIGIT_BLANK, QS500_DIGIT_BLANK, QS500_DIGIT_BLANK, QS500_DIGIT_BLANK, QS500_DIGIT_BLANK};
     uint8_t soc_digits3[3] = {QS500_DIGIT_BLANK, QS500_DIGIT_BLANK, 0U};
     if (!s_poweron_selftest_active && !s_boot_display_active) {
@@ -1034,29 +1111,89 @@ void App_UI_Logic_Task(void) {
                 s_qs500_mileage_phase_start_ms = sys_tick_1ms;
             }
 
-            show_odo_preview = ((sys_tick_1ms - s_qs500_mileage_phase_start_ms) < UI_BOOT_ODO_PREVIEW_MS);
             use_mileage_view = true;
-
-            if (show_odo_preview) {
-                /* ODO 预览：取总里程 0.1km 转 km 后显示。 */
-                QS500_FormatKmTo5Digits(App_ODO_GetTotal01km() / 10UL, mileage_digits5);
-                /* ODO 预览阶段把高两位借用到 SOC 十位/个位，组成“五位 ODO”。 */
-                soc_digits3[0] = QS500_DIGIT_BLANK;
-                soc_digits3[1] = mileage_digits5[0];
-                soc_digits3[2] = mileage_digits5[1];
-            } else {
-                /* 常显阶段：显示小计里程。 */
-                QS500_FormatKmTo5Digits(App_ODO_GetTrip01km() / 10UL, mileage_digits5);
-                /* 常显阶段恢复 SOC 百分比三位数码显示。 */
-                QS500_FormatSocPercentTo3Digits(g_yxt_data.soc_percent, soc_digits3);
+            {
+                uint32_t phase_elapsed_ms = sys_tick_1ms - s_qs500_mileage_phase_start_ms;
+                if (phase_elapsed_ms < UI_BOOT_ODO_PREVIEW_MS) {
+                    uint8_t odo_digits6[6];
+                    QS500_FormatKmTo6Digits(App_ODO_GetTotal01km() / 10UL, odo_digits6);
+                    soc_digits3[0] = odo_digits6[0];
+                    soc_digits3[1] = odo_digits6[1];
+                    soc_digits3[2] = odo_digits6[2];
+                    mileage_digits3[0] = odo_digits6[3];
+                    mileage_digits3[1] = odo_digits6[4];
+                    mileage_digits3[2] = odo_digits6[5];
+                    use_soc_digit_view = true;
+                    show_odo_icon = true;
+                } else if (phase_elapsed_ms < (UI_BOOT_ODO_PREVIEW_MS + QS500_VOLTAGE_SET_PREVIEW_MS)) {
+                    uint16_t bat_voltage_10mv = bsp_adc_get_battery_voltage_10mv();
+                    uint8_t bat_voltage_set = 60U;
+                    if (bat_voltage_10mv <= C_AUTO_VOL_48V_MAX) {
+                        bat_voltage_set = 48U;
+                    } else if (bat_voltage_10mv >= C_AUTO_VOL_72V_MIN) {
+                        bat_voltage_set = 72U;
+                    }
+                    mileage_digits3[0] = QS500_DIGIT_BLANK;
+                    mileage_digits3[1] = (uint8_t)(bat_voltage_set / 10U);
+                    mileage_digits3[2] = (uint8_t)(bat_voltage_set % 10U);
+                    show_km_icon = false;
+                    use_soc_digit_view = false;
+                } else {
+                    QS500_FormatKmTo5Digits(App_ODO_GetTrip01km() / 10UL, mileage_digits5);
+                    mileage_digits3[0] = mileage_digits5[2];
+                    mileage_digits3[1] = mileage_digits5[3];
+                    mileage_digits3[2] = mileage_digits5[4];
+#if QS500_SOC_DIGIT_ENABLE
+                    QS500_FormatSocPercentTo3Digits(g_yxt_data.soc_percent, soc_digits3);
+                    use_soc_digit_view = true;
+                    show_soc_label = true;
+#else
+                    use_soc_digit_view = false;
+#endif
+                }
             }
         } else {
             s_qs500_mileage_phase_started = false;
             s_qs500_mileage_phase_start_ms = sys_tick_1ms;
         }
     }
+#endif
 
     uint8_t speed = current_speed;
+#if QS500_NY8_FRAME_DEBUG_ENABLE
+    static uint32_t s_ny8_dbg_last_ms = 0U;
+    static uint8_t s_ny8_dbg_speed = 0U;
+    uint8_t speed_dbg_raw = 0U;
+
+    /* NY8 调试：速度两位显示可切换的解码状态量。 */
+#if (QS500_NY8_FRAME_DEBUG_VIEW == 0U)
+    speed_dbg_raw = Drv_NY8_Lamp_Debug_GetLatestFrame();
+#elif (QS500_NY8_FRAME_DEBUG_VIEW == 1U)
+    speed_dbg_raw = (uint8_t)(Drv_NY8_Lamp_Debug_GetRxState() * 10U + (Drv_NY8_Lamp_Debug_GetStableCount() % 10U));
+#elif (QS500_NY8_FRAME_DEBUG_VIEW == 2U)
+    speed_dbg_raw = Drv_NY8_Lamp_Debug_GetSyncLowOkCount();
+#elif (QS500_NY8_FRAME_DEBUG_VIEW == 3U)
+    speed_dbg_raw = Drv_NY8_Lamp_Debug_GetSyncHighOkCount();
+#elif (QS500_NY8_FRAME_DEBUG_VIEW == 4U)
+    speed_dbg_raw = Drv_NY8_Lamp_Debug_GetFrameOkCount();
+#elif (QS500_NY8_FRAME_DEBUG_VIEW == 5U)
+    speed_dbg_raw = Drv_NY8_Lamp_Debug_GetBitErrCount();
+#elif (QS500_NY8_FRAME_DEBUG_VIEW == 6U)
+    speed_dbg_raw = Drv_NY8_Lamp_Debug_GetLastLowTicks();
+#elif (QS500_NY8_FRAME_DEBUG_VIEW == 7U)
+    speed_dbg_raw = Drv_NY8_Lamp_Debug_GetLastHighTicks();
+#elif (QS500_NY8_FRAME_DEBUG_VIEW == 8U)
+    speed_dbg_raw = Drv_NY8_Lamp_Debug_GetPinLevel();
+#else
+    speed_dbg_raw = Drv_NY8_Lamp_Debug_GetEdgeCount();
+#endif
+    if ((sys_tick_1ms - s_ny8_dbg_last_ms) >= QS500_NY8_FRAME_DEBUG_STEP_MS) {
+        s_ny8_dbg_speed = speed_dbg_raw;
+        s_ny8_dbg_last_ms = sys_tick_1ms;
+    }
+    speed = s_ny8_dbg_speed;
+    if (speed > 99U) speed = 99U;
+#endif
     uint8_t speed_tens = speed / 10U;
     uint8_t speed_ones = speed % 10U;
     uint16_t u4_da = 0U, u4_db = 0U, u4_dc = 0U;
@@ -1135,26 +1272,53 @@ void App_UI_Logic_Task(void) {
      * 1) 非 P 档：DB=十位，DC=个位；
      * 2) P 档：十位熄灭，仅在个位显示字母 P。
      */
-    if (g_yxt_data.is_parking) {
-        u4_dc |= QS500_SPD_CHAR_P;
-    } else {
-        u4_db |= QS500_SPD_DIGIT_MASK[speed_tens];
-        u4_dc |= QS500_SPD_DIGIT_MASK[speed_ones];
+    {
+        bool show_parking_char = g_yxt_data.is_parking;
+#if QS500_NY8_FRAME_DEBUG_ENABLE
+        show_parking_char = false;
+#endif
+        if (show_parking_char) {
+            u4_dc |= QS500_SPD_CHAR_P;
+        } else {
+            u4_db |= QS500_SPD_DIGIT_MASK[speed_tens];
+            u4_dc |= QS500_SPD_DIGIT_MASK[speed_ones];
+        }
     }
 
     /* LED1 页固定功能位 */
     /* 速度单位 KM/H 常亮，作为正常速度显示的固定图标。 */
     u4_dc |= QS500_DC_KMH;
 
-    /* 欠压灯：来自一线通欠压状态。 */
-    if (g_yxt_data.is_under_vol) {
-        u2_da |= QS500_DA_UV_ICON;
+    /* 欠压灯：
+     * 1) 一线通欠压状态仍直接点亮；
+     * 2) QS500 使用 ADC 电量格时，一格电量常亮欠压灯；
+     * 3) 低于最低格时，欠压灯和第一格按同一节拍同步闪烁。
+     */
+    {
+        bool uv_icon_on = g_yxt_data.is_under_vol;
+        bool low_blink_on = ((ui_blink_cnt % 20U) < 10U);
+
+        if (!s_boot_display_active) {
+            if ((display_soc == UI_SOC_10_14_OIL_ON) || (display_soc == UI_SOC_15_20_ONE_BAR)) {
+                uv_icon_on = true;
+            } else if ((display_soc == UI_SOC_LT10_BLINK) && low_blink_on) {
+                uv_icon_on = true;
+            }
+        }
+
+        if (uv_icon_on) {
+            u2_da |= QS500_DA_UV_ICON;
+        }
     }
 
     /* LED2 电池框 + SOC 字样 */
     u2_da |= QS500_DA_BATT_FRAME_MASK;
     u2_db |= QS500_DB_BATT_FRAME_MASK;
-    u2_da |= QS500_DA_SOC_LABEL;
+#if !QS500_VOLTAGE_DIGIT_TEST_ENABLE
+    if (show_soc_label) {
+        u2_da |= QS500_DA_SOC_LABEL;
+    }
+#endif
 
     /* 电量格 1~5。
      * 这里刻意使用 case 贯穿：高电量档会顺带点亮低电量格，形成从低到高的连续电池条。
@@ -1188,8 +1352,18 @@ void App_UI_Logic_Task(void) {
     }
 #endif
 
+    /* SOC/里程数码区：
+     * - 电压调试模式：显示电池电压四位（10mV单位）；
+     * - 正常模式：按原业务显示 SOC 与 ODO/TRIP。
+     */
+#if QS500_VOLTAGE_DIGIT_TEST_ENABLE
+    {
+        uint16_t bat_voltage_10mv = bsp_adc_get_battery_voltage_10mv();
+        QS500_ApplyVoltage2DigitsToOdo(bat_voltage_10mv, &u7_da, &u7_db);
+    }
+#else
     /* SOC 数码：仅在里程阶段显示，避免影响上电自检/开机动画视觉。 */
-    if (use_mileage_view) {
+    if (use_soc_digit_view) {
         QS500_ApplySoc3DigitsToU2(soc_digits3, &u2_dc);
     }
 
@@ -1198,13 +1372,16 @@ void App_UI_Logic_Task(void) {
         /* 里程阶段在 U7 的三位区显示 ODO/TRIP。
          * ODO 预览阶段点亮 ODO 指示；切换到 TRIP 常显后熄灭 ODO 指示。
          */
-        QS500_ApplyMileageDigitsToMapped3(mileage_digits5, &u7_da, &u7_db);
-        if (show_odo_preview) {
+        QS500_ApplyMileage3DigitsToU7(mileage_digits3[0], mileage_digits3[1], mileage_digits3[2], &u7_da, &u7_db);
+        if (show_odo_icon) {
             u7_db |= QS500_DB_ODO_ICON;
         }
     }
 
-    u7_db |= QS500_DB_KM_ICON;
+    if (show_km_icon) {
+        u7_db |= QS500_DB_KM_ICON;
+    }
+#endif
     u7_dc |= QS500_DC_LOGO_MASK;
     if (g_yxt_data.is_motor_fault) {
         u7_dc |= QS500_DC_MOTOR_FAULT;

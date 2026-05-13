@@ -39,4 +39,64 @@ void Drv_NY8_Lamp_Sampling_Handler(void);
  */
 void Drv_NY8_Lamp_Decode_Task(void);
 
+/**
+ * @brief 获取最近一次完整接收的 NY8 6bit 原始帧。
+ * @retval uint8_t 原始帧值（bit5..bit0，范围 0x00~0x3F）。
+ */
+uint8_t Drv_NY8_Lamp_Debug_GetLatestFrame(void);
+
+/**
+ * @brief 获取 NY8 连续相同帧稳定计数。
+ * @retval uint8_t 稳定计数值（0 表示当前未形成稳定帧）。
+ */
+uint8_t Drv_NY8_Lamp_Debug_GetStableCount(void);
+
+/**
+ * @brief 获取 NY8 当前接收状态机状态。
+ * @retval uint8_t 0=WAIT_SYNC_LOW,1=WAIT_SYNC_HIGH,2=DATA_BITS。
+ */
+uint8_t Drv_NY8_Lamp_Debug_GetRxState(void);
+
+/**
+ * @brief 获取同步头低电平命中计数（8bit滚动计数）。
+ */
+uint8_t Drv_NY8_Lamp_Debug_GetSyncLowOkCount(void);
+
+/**
+ * @brief 获取同步头高电平命中计数（8bit滚动计数）。
+ */
+uint8_t Drv_NY8_Lamp_Debug_GetSyncHighOkCount(void);
+
+/**
+ * @brief 获取完整帧接收计数（8bit滚动计数）。
+ */
+uint8_t Drv_NY8_Lamp_Debug_GetFrameOkCount(void);
+
+/**
+ * @brief 获取 bit 解码失败计数（8bit滚动计数）。
+ */
+uint8_t Drv_NY8_Lamp_Debug_GetBitErrCount(void);
+
+/**
+ * @brief 获取最近一次参与判定的低电平宽度（100us ticks）。
+ */
+uint8_t Drv_NY8_Lamp_Debug_GetLastLowTicks(void);
+
+/**
+ * @brief 获取最近一次参与判定的高电平宽度（100us ticks）。
+ */
+uint8_t Drv_NY8_Lamp_Debug_GetLastHighTicks(void);
+
+/**
+ * @brief 获取 NY8 DAT 引脚实时电平。
+ * @retval uint8_t 0=低电平，1=高电平。
+ */
+uint8_t Drv_NY8_Lamp_Debug_GetPinLevel(void);
+
+/**
+ * @brief 获取 NY8 DAT 边沿计数（8bit滚动）。
+ * @retval uint8_t 检测到的电平翻转次数。
+ */
+uint8_t Drv_NY8_Lamp_Debug_GetEdgeCount(void);
+
 #endif

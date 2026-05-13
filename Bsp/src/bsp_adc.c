@@ -8,17 +8,17 @@
 #include "bsp_gpio.h"
 #include <stdbool.h>
 
-/* 校准相关宏定义，移�?�自原厂 demo */
+/* 校准相关宏定义，移植自原厂 demo。 */
 #define CALFACT_MAX                            (31)
 #define CALFACT_MIN                            (-31)
 #define ADC_CALFACT_SYMBOL                     (ADC_CALFACT_CALFACT_5)
 #define ADC_COMPENSATION_VALUE                 (*(int32_t *)(0x1FFF03CC))
 
 /* TIM3 旧链路触发参数：用于非 QS500 模式下周期触发 ADC。 */
-#define TIM_PSC_VALUE                          (12U)   /* 2^12 分�?�，计数时钟 11.7K */
-#define TIM_ARR_VALUE                          (234U)  /* �? 20ms */
+#define TIM_PSC_VALUE                          (12U)   /* 2^12 分频，计数时钟 11.7K */
+#define TIM_ARR_VALUE                          (234U)  /* 约 20ms */
 
-/* 旧链�?常量：固�? VDDA 估算，仅用于�? QS500-SOC 模式 */
+/* 旧链路常量：固定 VDDA 估算，仅用于非 QS500-SOC 模式。 */
 #define VREF_ADC_VDDA_VOLTAGE                  (5000U)
 /* 一阶低通滤波系数，值越大响应越慢、显示越稳。 */
 #define ADC_FILTER_ALPHA                       (8U)
@@ -29,6 +29,9 @@
 
 #ifndef C_BAT_ADC_DIV
 #define C_BAT_ADC_DIV                          (23U)
+#endif
+#ifndef C_BAT_ADC_CAL_DEN
+#define C_BAT_ADC_CAL_DEN                      (40960U)
 #endif
 #ifndef C_AUTO_VOL_RANGE
 #define C_AUTO_VOL_RANGE                       (0U)
@@ -50,17 +53,26 @@
 #endif
 
 /* 不同电池系统的电量分档阈值，单位 10mV。 */
+#ifndef C_BAT_48V_0
+#define C_BAT_48V_0                            (4600U)
+#endif
 #ifndef C_BAT_48V_1
 #define C_BAT_48V_1                            (4650U)
 #define C_BAT_48V_2                            (4800U)
 #define C_BAT_48V_3                            (5000U)
 #define C_BAT_48V_4                            (5200U)
 #endif
+#ifndef C_BAT_60V_0
+#define C_BAT_60V_0                            (5800U)
+#endif
 #ifndef C_BAT_60V_1
 #define C_BAT_60V_1                            (5850U)
 #define C_BAT_60V_2                            (6100U)
 #define C_BAT_60V_3                            (6350U)
 #define C_BAT_60V_4                            (6600U)
+#endif
+#ifndef C_BAT_72V_0
+#define C_BAT_72V_0                            (7000U)
 #endif
 #ifndef C_BAT_72V_1
 #define C_BAT_72V_1                            (7050U)
@@ -85,8 +97,8 @@ static bool s_bat_level_inited = false;
 static uint16_t s_bat_voltage_10mv = 0U;
 /* 当前电池系统档位：0=48V，1=60V，2=72V。 */
 static uint8_t s_bat_set = (uint8_t)C_BAT_DEFAULT_SET;   /* 0=48V,1=60V,2=72V */
-/* 当前稳定后的电池电量档位，范围 0..4。 */
-static uint8_t s_bat_state = 0U;                          /* 0..4 */
+/* 当前稳定后的电池电量档位，范围 0..5。 */
+static uint8_t s_bat_state = 0U;                          /* 0..5 */
 /* 本轮根据电压立即计算出的候选电量档位。 */
 static uint8_t s_bat_buf = 0U;
 /* 电量档位变更防抖计数，避免电压在阈值附近来回跳格。 */
@@ -149,19 +161,20 @@ static uint32_t BSP_ADC_ReadVddMv(void)
 /**
  * @brief 获取指定电池系统的电量分档阈值。
  * @param bat_set 电池系统档位：0=48V，1=60V，2=72V。
+ * @param t0 第零档阈值输出，单位 10mV。
  * @param t1 第一档阈值输出，单位 10mV。
  * @param t2 第二档阈值输出，单位 10mV。
  * @param t3 第三档阈值输出，单位 10mV。
  * @param t4 第四档阈值输出，单位 10mV。
  */
-static void BSP_ADC_GetBatteryThresholds(uint8_t bat_set, uint16_t *t1, uint16_t *t2, uint16_t *t3, uint16_t *t4)
+static void BSP_ADC_GetBatteryThresholds(uint8_t bat_set, uint16_t *t0, uint16_t *t1, uint16_t *t2, uint16_t *t3, uint16_t *t4)
 {
     if (bat_set == 0U) {
-        *t1 = C_BAT_48V_1; *t2 = C_BAT_48V_2; *t3 = C_BAT_48V_3; *t4 = C_BAT_48V_4;
+        *t0 = C_BAT_48V_0; *t1 = C_BAT_48V_1; *t2 = C_BAT_48V_2; *t3 = C_BAT_48V_3; *t4 = C_BAT_48V_4;
     } else if (bat_set == 2U) {
-        *t1 = C_BAT_72V_1; *t2 = C_BAT_72V_2; *t3 = C_BAT_72V_3; *t4 = C_BAT_72V_4;
+        *t0 = C_BAT_72V_0; *t1 = C_BAT_72V_1; *t2 = C_BAT_72V_2; *t3 = C_BAT_72V_3; *t4 = C_BAT_72V_4;
     } else {
-        *t1 = C_BAT_60V_1; *t2 = C_BAT_60V_2; *t3 = C_BAT_60V_3; *t4 = C_BAT_60V_4;
+        *t0 = C_BAT_60V_0; *t1 = C_BAT_60V_1; *t2 = C_BAT_60V_2; *t3 = C_BAT_60V_3; *t4 = C_BAT_60V_4;
     }
 }
 
@@ -172,20 +185,22 @@ static void BSP_ADC_GetBatteryThresholds(uint8_t bat_set, uint16_t *t1, uint16_t
  */
 static void BSP_ADC_BatteryLevelHandle(void)
 {
-    uint16_t t1, t2, t3, t4;
-    BSP_ADC_GetBatteryThresholds(s_bat_set, &t1, &t2, &t3, &t4);
+    uint16_t t0, t1, t2, t3, t4;
+    BSP_ADC_GetBatteryThresholds(s_bat_set, &t0, &t1, &t2, &t3, &t4);
 
-    /* 先按当前电池系统阈值计算候选档位：0 最低，4 最高。 */
-    if (s_bat_voltage_10mv < t1) {
+    /* 先按当前电池系统阈值计算候选档位：0 最低，5 最高。 */
+    if (s_bat_voltage_10mv < t0) {
         s_bat_buf = 0U;
-    } else if (s_bat_voltage_10mv < t2) {
+    } else if (s_bat_voltage_10mv < t1) {
         s_bat_buf = 1U;
-    } else if (s_bat_voltage_10mv < t3) {
+    } else if (s_bat_voltage_10mv < t2) {
         s_bat_buf = 2U;
-    } else if (s_bat_voltage_10mv < t4) {
+    } else if (s_bat_voltage_10mv < t3) {
         s_bat_buf = 3U;
-    } else {
+    } else if (s_bat_voltage_10mv < t4) {
         s_bat_buf = 4U;
+    } else {
+        s_bat_buf = 5U;
     }
 
     /* 第一次计算直接建立稳定状态，避免上电后从 0 档慢慢爬升。 */
@@ -289,7 +304,7 @@ void bsp_adc_battery_update_100ms(void)
     }
     uint32_t adc_single = (adc_sum >> 4);
     uint32_t vdd_mv = BSP_ADC_ReadVddMv();
-    uint32_t vol_raw_10mv = (vdd_mv * adc_single * C_BAT_ADC_DIV) / 40960U;
+    uint32_t vol_raw_10mv = (vdd_mv * adc_single * C_BAT_ADC_DIV) / C_BAT_ADC_CAL_DEN;
 
     /* 电池总电压再做 10 点平均，进一步平滑负载波动。 */
     for (uint8_t i = 9U; i > 0U; i--) {
@@ -359,7 +374,7 @@ uint8_t bsp_adc_get_battery_set(void)
 
 /**
  * @brief 获取当前稳定电量等级。
- * @retval uint8_t 电量等级 0..4；未启用 QS500 SOC 模式时返回 0。
+ * @retval uint8_t 电量等级 0..5；未启用 QS500 SOC 模式时返回 0。
  */
 uint8_t bsp_adc_get_battery_level(void)
 {
@@ -373,22 +388,16 @@ uint8_t bsp_adc_get_battery_level(void)
 /**
  * @brief 获取 UI 使用的 QS500 SOC 显示状态。
  * @retval uint8_t UI_SOC_* 对应的 0..6 状态值。
- * @note 底层电量等级只有 0..4，这里再细分最低档，使 UI 能区分低电闪烁和低电常亮。
+ * @note 底层电量等级为 0..5，这里再细分最低档，使 UI 能区分低电闪烁和低电常亮。
  */
 uint8_t bsp_adc_get_qs500_soc_state(void)
 {
 #if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_SOC_FROM_ADC
-    uint16_t t1 = 0U, t2 = 0U, t3 = 0U, t4 = 0U;
-    BSP_ADC_GetBatteryThresholds(s_bat_set, &t1, &t2, &t3, &t4);
-    (void)t2; (void)t3; (void)t4;
-
-    if (s_bat_state == 0U) {
-        if ((uint16_t)(s_bat_voltage_10mv + C_BAT_LOW_SPLIT_DELTA_10MV) < t1) return 0U;
-        return 1U;
-    }
-    if (s_bat_state == 1U) return 2U;
+    if (s_bat_state == 0U) return 0U;
+    if (s_bat_state == 1U) return 1U;
     if (s_bat_state == 2U) return 3U;
     if (s_bat_state == 3U) return 4U;
+    if (s_bat_state == 4U) return 5U;
     return 6U;
 #else
     return 0U;
