@@ -176,10 +176,10 @@
 #define GPIO_HEADLIGHT_PORT             GPIOA
 #define GPIO_HEADLIGHT_PIN              GPIO_PIN_0
 
-/* ADC 电门电量采样 */
-#define GPIO_ADC_PORT                   GPIOA
-#define GPIO_ADC_PIN                    GPIO_PIN_4
-#define ADC_LIGHT_CH                    ADC_CHANNEL_2
+/* ADC 电门电量采样（ACCJC -> PB0 -> ADC_IN7） */
+#define GPIO_ADC_PORT                   GPIOB
+#define GPIO_ADC_PIN                    GPIO_PIN_0
+#define ADC_LIGHT_CH                    ADC_CHANNEL_7
 /* 电量格来源选择：
  * 0 = 使用一线通 YXT 的 SOC 分档；
  * 1 = 使用 ADC 电池电压换算后的 SOC 分档。
