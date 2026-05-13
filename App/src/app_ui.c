@@ -511,11 +511,19 @@ void App_UI_Logic_Task(void) {
          * 这里不关闭 SM16306 驱动输出，只把缓存清零，后续物理扫描仍保持正常节奏。
          */
         if (work_mode == APP_WORK_MODE_OFF) {
+            /* OFF 模式下可选显示“刷卡未匹配”短提示：
+             * - 由 AppWork 维护 500ms 提示窗口；
+             * - 这里仅负责把窗口状态映射成 NFC 图标闪烁。
+             */
+            bool off_unmatch_hint = App_Work_IsOffUnmatchHintActive();
             g_qs500_scan_u4[QS500_GROUP_DA] = 0U;
             g_qs500_scan_u4[QS500_GROUP_DB] = 0U;
             g_qs500_scan_u4[QS500_GROUP_DC] = 0U;
             g_qs500_scan_u2[QS500_GROUP_DA] = 0U;
-            g_qs500_scan_u2[QS500_GROUP_DB] = 0U;
+            /* 120ms 节拍闪烁：OFF 保持全灭，仅在提示窗口时闪 NFC 图标。 */
+            g_qs500_scan_u2[QS500_GROUP_DB] = (off_unmatch_hint && ((sys_tick_1ms / 120U) % 2U == 0U))
+                                              ? QS500_DB_NFC_ICON
+                                              : 0U;
             g_qs500_scan_u2[QS500_GROUP_DC] = 0U;
             g_qs500_scan_u7[QS500_GROUP_DA] = 0U;
             g_qs500_scan_u7[QS500_GROUP_DB] = 0U;

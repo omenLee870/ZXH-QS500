@@ -60,6 +60,14 @@ App_Work_Mode_t App_Work_GetMode(void);
 bool App_Work_IsMode(App_Work_Mode_t mode);
 
 /**
+ * @brief 查询 OFF 模式下 NFC 未匹配短提示是否处于激活窗口。
+ * @retval true  提示窗口激活中，UI 可显示 NFC 未匹配闪烁提示。
+ * @retval false 提示窗口未激活。
+ * @note 该接口仅用于显示层提示，不参与模式切换判定。
+ */
+bool App_Work_IsOffUnmatchHintActive(void);
+
+/**
  * @brief 请求进入 NFC 学习卡模式。
  */
 void App_Work_RequestEnterLearnMode(void);

@@ -29,7 +29,17 @@ static bool s_app_work_req_exit_learn = false;
 #if FEATURE_LIGHT_SENSOR_ADC
 /* ADC 电源检测的滞回状态，避免输入电压在阈值附近抖动导致模式频繁切换。 */
 static bool s_app_work_adc_power_on = false;
+/* ADC 上电确认计数：连续满足上电阈值才判定上电。 */
+static uint8_t s_app_work_adc_on_confirm_cnt = 0U;
+/* ADC 下电确认计数：连续满足下电阈值才判定下电。 */
+static uint8_t s_app_work_adc_off_confirm_cnt = 0U;
 #endif
+/* 刷卡上下电防连触锁：锁定期间忽略新的 MATCH 事件。 */
+static bool s_app_work_card_toggle_lock = false;
+/* 刷卡防连触锁超时时间戳（ms）。 */
+static uint32_t s_app_work_card_toggle_lock_until_ms = 0U;
+/* OFF 模式下 UNMATCH 提示有效截止时间戳（ms）。 */
+static uint32_t s_app_work_off_unmatch_hint_until_ms = 0U;
 
 #ifndef APP_WORK_PWR_ON_THRESHOLD_MV
 /* 电源判定为开启的默认阈值，单位 mV，可由目标板配置覆盖。 */
@@ -43,6 +53,54 @@ static bool s_app_work_adc_power_on = false;
 /* ADC 电源检测极性：0 表示电压高为上电，1 表示电压低为上电。 */
 #define APP_WORK_PWR_ADC_ACTIVE_LOW       (0U)
 #endif
+#ifndef APP_WORK_PWR_ON_CONFIRM_COUNT
+/* ADC 上电连续确认次数，降低瞬态抖动误判。 */
+#define APP_WORK_PWR_ON_CONFIRM_COUNT     (3U)
+#endif
+#ifndef APP_WORK_PWR_OFF_CONFIRM_COUNT
+/* ADC 下电连续确认次数，降低瞬态抖动误判。 */
+#define APP_WORK_PWR_OFF_CONFIRM_COUNT    (3U)
+#endif
+#ifndef APP_WORK_CARD_TOGGLE_LOCK_MS
+/* 刷卡上下电防连触锁窗口（ms）。 */
+#define APP_WORK_CARD_TOGGLE_LOCK_MS      (800U)
+#endif
+#ifndef APP_WORK_OFF_UNMATCH_HINT_MS
+/* OFF 模式下刷卡失败提示持续时长（ms）。 */
+#define APP_WORK_OFF_UNMATCH_HINT_MS      (500U)
+#endif
+
+/**
+ * @brief 安全时间比较函数（支持 tick 溢出场景）。
+ */
+static bool App_Work_TimeExpired(uint32_t now_ms, uint32_t deadline_ms)
+{
+    return ((int32_t)(now_ms - deadline_ms) >= 0);
+}
+
+/**
+ * @brief 判定本次 MATCH 事件是否允许触发上下电动作。
+ * @param is_matched 当前是否仍检测到匹配卡（持续态）。
+ * @param now_ms 当前时间戳（ms）。
+ * @retval true  可接收该 MATCH 事件并触发上下电动作。
+ * @retval false 处于锁定窗口，忽略该 MATCH 事件。
+ * @note 释放条件：
+ *       1) 锁定超时；
+ *       2) 卡片离开感应区（不再 matched）。
+ */
+static bool App_Work_CanAcceptMatchEvent(bool is_matched, uint32_t now_ms)
+{
+    if (!s_app_work_card_toggle_lock) {
+        return true;
+    }
+
+    if ((!is_matched) || App_Work_TimeExpired(now_ms, s_app_work_card_toggle_lock_until_ms)) {
+        s_app_work_card_toggle_lock = false;
+        return true;
+    }
+
+    return false;
+}
 
 /**
  * @brief 选择待机时的默认工作模式。
@@ -91,29 +149,51 @@ static void App_Work_ApplyModeEntry(App_Work_Mode_t mode)
 static bool App_Work_IsAdcPowerOn(void)
 {
 #if FEATURE_LIGHT_SENSOR_ADC
+    /* 读取滤波后的 ADC 电压输入，作为电门上/下电判定基础。 */
     uint32_t v_adc_mv = bsp_adc_get_filtered_voltage();
+    bool on_cond;
+    bool off_cond;
 
 #if APP_WORK_PWR_ADC_ACTIVE_LOW
-    if (!s_app_work_adc_power_on) {
-        if (v_adc_mv <= APP_WORK_PWR_ON_THRESHOLD_MV) {
-            s_app_work_adc_power_on = true;
-        }
-    } else {
-        if (v_adc_mv >= APP_WORK_PWR_OFF_THRESHOLD_MV) {
-            s_app_work_adc_power_on = false;
-        }
-    }
+    /* ActiveLow：低电平（低电压）判上电，高电平（高电压）判下电。 */
+    on_cond = (v_adc_mv <= APP_WORK_PWR_ON_THRESHOLD_MV);
+    off_cond = (v_adc_mv >= APP_WORK_PWR_OFF_THRESHOLD_MV);
 #else
-    if (!s_app_work_adc_power_on) {
-        if (v_adc_mv >= APP_WORK_PWR_ON_THRESHOLD_MV) {
-            s_app_work_adc_power_on = true;
-        }
-    } else {
-        if (v_adc_mv <= APP_WORK_PWR_OFF_THRESHOLD_MV) {
-            s_app_work_adc_power_on = false;
-        }
-    }
+    /* ActiveHigh：高电平（高电压）判上电，低电平（低电压）判下电。 */
+    on_cond = (v_adc_mv >= APP_WORK_PWR_ON_THRESHOLD_MV);
+    off_cond = (v_adc_mv <= APP_WORK_PWR_OFF_THRESHOLD_MV);
 #endif
+
+    if (!s_app_work_adc_power_on) {
+        /* 当前判定为下电：只有连续达到上电条件 N 次，才切到上电。 */
+        if (on_cond) {
+            if (s_app_work_adc_on_confirm_cnt < 0xFFU) {
+                s_app_work_adc_on_confirm_cnt++;
+            }
+            if (s_app_work_adc_on_confirm_cnt >= APP_WORK_PWR_ON_CONFIRM_COUNT) {
+                s_app_work_adc_power_on = true;
+                s_app_work_adc_on_confirm_cnt = 0U;
+            }
+        } else {
+            s_app_work_adc_on_confirm_cnt = 0U;
+        }
+        /* 下电态不累计下电确认计数。 */
+        s_app_work_adc_off_confirm_cnt = 0U;
+    } else {
+        /* 当前判定为上电：只有连续达到下电条件 N 次，才切到下电。 */
+        if (off_cond) {
+            if (s_app_work_adc_off_confirm_cnt < 0xFFU) {
+                s_app_work_adc_off_confirm_cnt++;
+            }
+            if (s_app_work_adc_off_confirm_cnt >= APP_WORK_PWR_OFF_CONFIRM_COUNT) {
+                s_app_work_adc_power_on = false;
+                s_app_work_adc_off_confirm_cnt = 0U;
+            }
+        } else {
+            s_app_work_adc_off_confirm_cnt = 0U;
+        }
+        s_app_work_adc_on_confirm_cnt = 0U;
+    }
 
     return s_app_work_adc_power_on;
 #else
@@ -131,7 +211,12 @@ void App_Work_Init(void)
     g_app_work_status.mode_enter_ms = sys_tick_1ms;
 #if FEATURE_LIGHT_SENSOR_ADC
     s_app_work_adc_power_on = false;
+    s_app_work_adc_on_confirm_cnt = 0U;
+    s_app_work_adc_off_confirm_cnt = 0U;
 #endif
+    s_app_work_card_toggle_lock = false;
+    s_app_work_card_toggle_lock_until_ms = 0U;
+    s_app_work_off_unmatch_hint_until_ms = 0U;
     App_Work_ApplyModeEntry(App_Work_SelectStandbyMode());
 }
 
@@ -156,14 +241,32 @@ void App_Work_Init(void)
  */
 void App_Work_Task(void)
 {
+    uint32_t now_ms = sys_tick_1ms;
     App_Work_Mode_t next_mode = g_app_work_status.mode;
     bool has_error = (g_dash_error_state != DASH_ERR_NONE);
     bool adc_power_on = App_Work_IsAdcPowerOn();
 
 #if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_NFC_WS1850
     bool learn_done = (!g_app_nfc_biz_status.learn_mode) && (App_NFC_GetWhitelistCount() > 0U);
+    bool is_matched = App_NFC_IsCardMatched();
     App_NFC_Event_t nfc_event = App_NFC_PopEvent();
-    bool card_match_event = (nfc_event == APP_NFC_EVENT_MATCH);
+    bool card_match_event = false;
+
+    /* UNMATCH 事件：用于 OFF 态短提示，不触发模式切换。 */
+    if (nfc_event == APP_NFC_EVENT_UNMATCH) {
+        /* 刷卡失败后允许下一次 MATCH 直接生效，故释放连触锁。 */
+        s_app_work_card_toggle_lock = false;
+        if (g_app_work_status.mode == APP_WORK_MODE_OFF) {
+            s_app_work_off_unmatch_hint_until_ms = now_ms + APP_WORK_OFF_UNMATCH_HINT_MS;
+        }
+    } else if (nfc_event == APP_NFC_EVENT_MATCH) {
+        /* MATCH 事件：通过防连触锁判定后，才作为上下电触发边沿。 */
+        if (App_Work_CanAcceptMatchEvent(is_matched, now_ms)) {
+            card_match_event = true;
+            s_app_work_card_toggle_lock = true;
+            s_app_work_card_toggle_lock_until_ms = now_ms + APP_WORK_CARD_TOGGLE_LOCK_MS;
+        }
+    }
 #else
     bool learn_done = false;
     bool card_match_event = false;
@@ -254,4 +357,14 @@ void App_Work_RequestExitLearnMode(void)
 {
     s_app_work_req_exit_learn = true;
     s_app_work_req_enter_learn = false;
+}
+
+bool App_Work_IsOffUnmatchHintActive(void)
+{
+    /* 该提示只在 OFF 模式显示，其他模式统一返回 false。 */
+    if (g_app_work_status.mode != APP_WORK_MODE_OFF) {
+        return false;
+    }
+    /* 当前时间未超过提示截止时刻，则保持提示激活。 */
+    return (!App_Work_TimeExpired(sys_tick_1ms, s_app_work_off_unmatch_hint_until_ms));
 }
