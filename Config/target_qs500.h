@@ -180,6 +180,12 @@
 #define GPIO_ADC_PORT                   GPIOA
 #define GPIO_ADC_PIN                    GPIO_PIN_4
 #define ADC_LIGHT_CH                    ADC_CHANNEL_2
+/* 电量格来源选择：
+ * 0 = 使用一线通 YXT 的 SOC 分档；
+ * 1 = 使用 ADC 电池电压换算后的 SOC 分档。
+ * 说明：ACC 上下电检测仍始终走 ADC，不受该宏影响。
+ */
+#define FEATURE_QS500_BATT_FROM_ADC     (0U)
 /* 按老项目方案：VBGR 反算 VDD + 分压比 + 自动电压档位。 */
 #define FEATURE_QS500_SOC_FROM_ADC      (1U)
 #define C_BAT_ADC_DIV                   (23U)   /* 分压比=(Rtop+Rbottom)/Rbottom */

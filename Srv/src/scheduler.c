@@ -67,7 +67,7 @@ static Task_t task_list[] = {
 #if FEATURE_QS500_ODO
     {App_ODO_Task,         100,       0},  /* 里程累计：100ms 速度积分一次，并按策略触发掉电保存。 */
 #endif
-#if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_SOC_FROM_ADC
+#if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_SOC_FROM_ADC && FEATURE_QS500_BATT_FROM_ADC
     {bsp_adc_battery_update_100ms, 100, 0}, /* ADC 电池电压处理：100ms 更新一次 SOC/电池状态。 */
 #endif
     {App_UI_Logic_Task,    50,       0},  /* 业务映射：50ms 把速度/挡位/状态计算成显存位图。 */

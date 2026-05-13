@@ -789,7 +789,7 @@ void App_UI_Logic_Task(void) {
     uint8_t target_speed = g_yxt_data.speed;
     uint8_t display_soc = g_yxt_data.soc;
 
-#if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_SOC_FROM_ADC
+#if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_BATT_FROM_ADC
     display_soc = bsp_adc_get_qs500_soc_state();
 #endif
 
