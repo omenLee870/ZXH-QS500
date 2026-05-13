@@ -60,7 +60,9 @@ static Task_t task_list[] = {
 #if FEATURE_QS500_NFC_WS1850
     {Drv_WS1850_Task,       20,       0},  /* WS1850 轮询/在线状态维护，产出当前卡片信息。 */
     {App_NFC_Task,          20,       0},  /* NFC 白名单、学卡和匹配业务，消费驱动层卡片信息。 */
-    {App_Work_Task,         20,       0},  /* App 业务总状态机，处理上电、解锁、锁车等流程。 */
+#endif
+#if defined(PROJECT_TARGET_QS500)
+    {App_Work_Task,         20,       0},  /* App 业务总状态机（仅QS500），处理上电、解锁、锁车等流程。 */
 #endif
 #if FEATURE_QS500_ODO
     {App_ODO_Task,         100,       0},  /* 里程累计：100ms 速度积分一次，并按策略触发掉电保存。 */
@@ -88,6 +90,9 @@ void Scheduler_Init(void) {
     /* NFC 相关模块存在依赖顺序：先初始化芯片驱动，再初始化 NFC 业务和 App 状态机。 */
     Drv_WS1850_Init();
     App_NFC_Init();
+#endif
+#if defined(PROJECT_TARGET_QS500)
+    /* App 状态机仅在 QS500 目标初始化；TLGX 量产链路不进入该状态机。 */
     App_Work_Init();
 #endif
 #if FEATURE_QS500_ODO

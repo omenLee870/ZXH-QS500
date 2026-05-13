@@ -687,14 +687,20 @@ void App_UI_Logic_Task(void) {
             {
                 /* ERROR 可视化提示：
                  * - 保留 KM/H 基本位，避免整屏“死黑”；
-                 * - 闪烁 NFC 图标提示“可刷卡触发下电回 OFF”。
+                 * - 仅在 NFC 功能开启时闪烁 NFC 图标提示刷卡动作。
                  */
-                bool err_nfc_hint_on = ((sys_tick_1ms / 200U) % 2U == 0U);
                 g_qs500_scan_u4[QS500_GROUP_DA] = 0U;
                 g_qs500_scan_u4[QS500_GROUP_DB] = 0U;
                 g_qs500_scan_u4[QS500_GROUP_DC] = QS500_DC_KMH;
                 g_qs500_scan_u2[QS500_GROUP_DA] = 0U;
-                g_qs500_scan_u2[QS500_GROUP_DB] = err_nfc_hint_on ? QS500_DB_NFC_ICON : 0U;
+#if FEATURE_QS500_NFC_WS1850
+                {
+                    bool err_nfc_hint_on = ((sys_tick_1ms / 200U) % 2U == 0U);
+                    g_qs500_scan_u2[QS500_GROUP_DB] = err_nfc_hint_on ? QS500_DB_NFC_ICON : 0U;
+                }
+#else
+                g_qs500_scan_u2[QS500_GROUP_DB] = 0U;
+#endif
                 g_qs500_scan_u2[QS500_GROUP_DC] = 0U;
                 g_qs500_scan_u7[QS500_GROUP_DA] = 0U;
                 g_qs500_scan_u7[QS500_GROUP_DB] = 0U;
@@ -1013,15 +1019,9 @@ void App_UI_Logic_Task(void) {
             break;
     }
 
-    /* NFC 指示：QS500 启用 WS1850 时使用真实 NFC 匹配状态；
-     * 未启用 NFC 时复用停车状态作为兼容显示。
-     */
+    /* NFC 指示：仅在启用 WS1850 NFC 时点亮；关闭 NFC 功能后不再控制该灯位。 */
 #if FEATURE_QS500_NFC_WS1850
     if (App_NFC_IsCardMatched()) {
-        u2_db |= QS500_DB_NFC_ICON;
-    }
-#else
-    if (g_yxt_data.is_parking) {
         u2_db |= QS500_DB_NFC_ICON;
     }
 #endif

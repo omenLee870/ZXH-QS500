@@ -128,7 +128,7 @@
  * 网表：PB3=SCL，PB4=SDA，PA0=NRSTPD（用于WS1850复位）
  * 驱动层使用软件 I2C 访问寄存器，应用层使用读到的 UID 做白名单匹配。
  */
-#define FEATURE_QS500_NFC_WS1850        (1U)
+#define FEATURE_QS500_NFC_WS1850        (0U)
 #define GPIO_NFC_RST_PORT               GPIOA
 #define GPIO_NFC_RST_PIN                GPIO_PIN_0
 #define GPIO_NFC_SCL_PORT               GPIOB
