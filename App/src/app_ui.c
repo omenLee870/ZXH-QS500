@@ -481,16 +481,23 @@ void App_UI_Logic_Task(void) {
     switch (g_dash_error_state) {
         case DASH_ERR_E1_YXT_OFFLINE:
 #if defined(PROJECT_TARGET_QS500)
-            g_qs500_scan_u4[QS500_GROUP_DA] = 0U;
-            g_qs500_scan_u4[QS500_GROUP_DB] = 0U;
-            g_qs500_scan_u4[QS500_GROUP_DC] = QS500_DC_KMH;
-            g_qs500_scan_u2[QS500_GROUP_DA] = 0U;
-            g_qs500_scan_u2[QS500_GROUP_DB] = 0U;
-            g_qs500_scan_u2[QS500_GROUP_DC] = 0U;
-            g_qs500_scan_u7[QS500_GROUP_DA] = 0U;
-            g_qs500_scan_u7[QS500_GROUP_DB] = 0U;
-            g_qs500_scan_u7[QS500_GROUP_DC] = 0U;
-            return;
+            {
+                /* ERROR 可视化提示：
+                 * - 保留 KM/H 基本位，避免整屏“死黑”；
+                 * - 闪烁 NFC 图标提示“可刷卡触发下电回 OFF”。
+                 */
+                bool err_nfc_hint_on = ((sys_tick_1ms / 200U) % 2U == 0U);
+                g_qs500_scan_u4[QS500_GROUP_DA] = 0U;
+                g_qs500_scan_u4[QS500_GROUP_DB] = 0U;
+                g_qs500_scan_u4[QS500_GROUP_DC] = QS500_DC_KMH;
+                g_qs500_scan_u2[QS500_GROUP_DA] = 0U;
+                g_qs500_scan_u2[QS500_GROUP_DB] = err_nfc_hint_on ? QS500_DB_NFC_ICON : 0U;
+                g_qs500_scan_u2[QS500_GROUP_DC] = 0U;
+                g_qs500_scan_u7[QS500_GROUP_DA] = 0U;
+                g_qs500_scan_u7[QS500_GROUP_DB] = 0U;
+                g_qs500_scan_u7[QS500_GROUP_DC] = 0U;
+                return;
+            }
 #else
             g_display_buffer[0] = UI_ERR_E1_MASK;
             g_display_buffer[1] = UI_ERR_E1_MASK;

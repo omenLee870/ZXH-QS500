@@ -69,6 +69,12 @@ static uint32_t s_app_work_off_unmatch_hint_until_ms = 0U;
 /* OFF 模式下刷卡失败提示持续时长（ms）。 */
 #define APP_WORK_OFF_UNMATCH_HINT_MS      (500U)
 #endif
+#ifndef APP_WORK_RUN_EXIT_HOLD_MS
+/* RUN 模式最小保持时长（ms）：
+ * 进入 RUN 后至少保持该时长，才允许 ADC/刷卡触发下电，避免上电瞬态或误触导致“刚亮就灭”。
+ */
+#define APP_WORK_RUN_EXIT_HOLD_MS         (1200U)
+#endif
 
 /**
  * @brief 安全时间比较函数（支持 tick 溢出场景）。
@@ -100,6 +106,25 @@ static bool App_Work_CanAcceptMatchEvent(bool is_matched, uint32_t now_ms)
     }
 
     return false;
+}
+
+/**
+ * @brief 判定 RUN 模式是否已满足“允许下电”的最小保持时间。
+ * @param now_ms 当前时间戳（ms）。
+ * @retval true  已满足最小保持，可响应 RUN->OFF 下电触发。
+ * @retval false 仍处于保持窗口，暂不允许下电触发。
+ * @note 使用无符号差值比较，天然支持系统 tick 回绕。
+ */
+static bool App_Work_IsRunExitHoldElapsed(uint32_t now_ms)
+{
+    uint32_t elapsed_ms;
+
+    if (g_app_work_status.mode != APP_WORK_MODE_WORK) {
+        return true;
+    }
+
+    elapsed_ms = now_ms - g_app_work_status.mode_enter_ms;
+    return (elapsed_ms >= APP_WORK_RUN_EXIT_HOLD_MS);
 }
 
 /**
@@ -245,6 +270,8 @@ void App_Work_Task(void)
     App_Work_Mode_t next_mode = g_app_work_status.mode;
     bool has_error = (g_dash_error_state != DASH_ERR_NONE);
     bool adc_power_on = App_Work_IsAdcPowerOn();
+    /* RUN 最小保持窗口判定：用于限制 RUN 态的下电触发时机。 */
+    bool run_exit_hold_elapsed = App_Work_IsRunExitHoldElapsed(now_ms);
 
 #if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_NFC_WS1850
     bool learn_done = (!g_app_nfc_biz_status.learn_mode) && (App_NFC_GetWhitelistCount() > 0U);
@@ -297,13 +324,21 @@ void App_Work_Task(void)
                 next_mode = APP_WORK_MODE_ERROR;
             } else if (s_app_work_req_enter_learn) {
                 next_mode = APP_WORK_MODE_LEARN_CARD;
-            } else if ((!adc_power_on) || card_match_event) {
+            } else if (run_exit_hold_elapsed && ((!adc_power_on) || card_match_event)) {
+                /* RUN 下电白名单触发：
+                 * 1) ADC 判定下电；
+                 * 2) 匹配卡再次刷卡触发下电；
+                 * 且必须满足 RUN 最小保持时间，抑制刚上电阶段抖动。
+                 */
                 next_mode = APP_WORK_MODE_OFF;
             }
             break;
 
         case APP_WORK_MODE_ERROR:
         default:
+            /* ERROR 模式动作白名单：
+             * 仅允许 ADC 下电或匹配卡下电，忽略其它请求/输入，保证故障态行为稳定可预测。
+             */
             if ((!adc_power_on) || card_match_event) {
                 next_mode = APP_WORK_MODE_OFF;
             }
