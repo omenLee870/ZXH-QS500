@@ -35,9 +35,7 @@
 */
 static void qs500_ensure_pc0_gpio_for_oe(void)
 {
-    uint32_t opt1;
-    uint32_t opt2;
-    uint32_t wrp;
+    std_flash_option_config_t ob_cfg;
     std_status_t status = STD_OK;
 
     /* 已是目标模式时直接返回，避免重复擦写 Option Bytes。 */
@@ -45,35 +43,25 @@ static void qs500_ensure_pc0_gpio_for_oe(void)
         return;
     }
 
-    /* 读取当前 Option Bytes，仅修改 NRST/SWD 位，保留其它配置。 */
-    opt1 = std_flash_get_opt1();
-    opt2 = std_flash_get_opt2();
-    wrp  = std_flash_get_wrp();
-
-    opt1 &= (~FLASH_OPTR1_NRST_SWD_MODE_MASK);
-    opt1 |= FLASH_PIN_MODE_GPIO_SWD;
+    /* 参考示例工程的做法：使用标准 OB 配置接口，仅切换 NRST/SWD 目标模式，同时保留其它 OB 现状。 */
+    ob_cfg.config_select = FLASH_OB_CONFIG_NRST_SWD |
+                           FLASH_OB_CONFIG_BOR |
+                           FLASH_OB_CONFIG_RST_STOP |
+                           FLASH_OB_CONFIG_IWDG_STOP |
+                           FLASH_OB_CONFIG_WRP |
+                           FLASH_OB_CONFIG_RDP;
+    ob_cfg.nrst_swd_mode = FLASH_PIN_MODE_GPIO_SWD;
+    ob_cfg.bor_enable    = std_flash_get_bor_en();
+    ob_cfg.bor_level     = std_flash_get_bor_level();
+    ob_cfg.reset_stop    = std_flash_get_rst_stop();
+    ob_cfg.iwdg_stop     = std_flash_get_iwdg_stop();
+    ob_cfg.wrp_config    = std_flash_get_wrp();
+    ob_cfg.rdp_level     = std_flash_get_rdp_level();
 
     std_flash_unlock();
     std_flash_opt_unlock();
 
-    if (STD_OK != std_flash_erase(FLASH_MODE_PAGE_ERASE, FLASH_OB_OPTR1_ADDR)) {
-        status = STD_ERR;
-    }
-
-    if ((status == STD_OK) &&
-        (STD_OK != std_flash_word_program(FLASH_OB_OPTR1_ADDR, FLASH_OB_DATA_CALCULATE(opt1)))) {
-        status = STD_ERR;
-    }
-
-    if ((status == STD_OK) &&
-        (STD_OK != std_flash_word_program(FLASH_OB_OPTR1_ADDR + 4U, FLASH_OB_DATA_CALCULATE(opt2)))) {
-        status = STD_ERR;
-    }
-
-    if ((status == STD_OK) &&
-        (STD_OK != std_flash_word_program(FLASH_OB_OPTR1_ADDR + 8U, FLASH_OB_DATA_CALCULATE(wrp)))) {
-        status = STD_ERR;
-    }
+    status = std_flash_option_bytes_config(&ob_cfg);
 
     std_flash_opt_lock();
     std_flash_lock();

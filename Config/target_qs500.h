@@ -84,7 +84,7 @@
 #define QS500_SCAN_SEL_DC               (1U << 15)
 #define QS500_SCAN_SEL_MASK             (QS500_SCAN_SEL_DA | QS500_SCAN_SEL_DB | QS500_SCAN_SEL_DC)
 /* 16306 级联顺序：0 表示 U7->U2->U4，1 表示 U4->U2->U7。 */
-#define QS500_SM_CHAIN_ORDER            (1U)
+#define QS500_SM_CHAIN_ORDER            (0U)
 /* 扫描消影：每次切组前先发送“全组关闭”帧。 */
 #define FEATURE_QS500_SCAN_BLANKING     (1U)
 
@@ -227,6 +227,17 @@
 #define UI_BOOT_SOC_FAST_DELTA          (3U)
 #define UI_BOOT_SOC_FAST_STEP           (2U)
 #define UI_BOOT_SOC_HOLD_MS             (1000U)
+/* QS500 速度显示诊断模式（临时调试）：
+ * 0 = 关闭诊断，走正常业务显示；
+ * 1 = 启用诊断。
+ * 诊断子模式：
+ * 0 = 速度区显示从 01 递增到 99 循环；
+ * 1 = 速度区段位逐段点亮（先十位 A~G，再个位 A~G，再双 8）；
+ * 2 = 图标/灯位逐项巡检（转向、大灯、示廓、故障、NFC、logo 等）。
+ */
+#define QS500_SPEED_DIAG_ENABLE         (0U)
+#define QS500_SPEED_DIAG_MODE           (0U)
+#define QS500_SPEED_DIAG_STEP_MS        (300U)
 /* 自动大灯阈值（单位 mV），当前 FEATURE_HEADLIGHT_CONTROL=0 时不会参与业务。 */
 #define HEADLIGHT_ON_THRESHOLD_MV       (1500U)
 #define HEADLIGHT_OFF_THRESHOLD_MV      (2100U)

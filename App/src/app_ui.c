@@ -105,6 +105,8 @@
 #define QS500_DB_NFC_ICON       QS500_U2_OUT(14)  /* NFC */
 
 /* SOC 数码（第6页） */
+#define QS500_SOC_HUND_ONE_DC20 QS500_U2_OUT(0)              /* SOC百位“1”上半段（DC20） */
+#define QS500_SOC_HUND_ONE_DC21 QS500_U2_OUT(1)              /* SOC百位“1”下半段（DC21） */
 #define QS500_SOC_HUND_ONE_MASK (QS500_U2_OUT(0) | QS500_U2_OUT(1)) /* SOC8百位，仅显示“1” */
 static const uint16_t QS500_SOC_TENS_SEG_MAP[7] = {
     QS500_U2_OUT(2),  QS500_U2_OUT(3),  QS500_U2_OUT(4),  QS500_U2_OUT(5),
@@ -169,6 +171,75 @@ static const uint16_t QS500_SPD_DIGIT_MASK[10] = {
     QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_C,
     QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_C | QS500_SPD_SEG_D | QS500_SPD_SEG_E | QS500_SPD_SEG_F | QS500_SPD_SEG_G,
     QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_C | QS500_SPD_SEG_D | QS500_SPD_SEG_F | QS500_SPD_SEG_G
+};
+
+/* 速度区逐段点亮诊断用：索引 0~6 对应 a~g。 */
+static const uint16_t QS500_SPD_SEG_SINGLE_MASK[7] = {
+    QS500_SPD_SEG_A,
+    QS500_SPD_SEG_B,
+    QS500_SPD_SEG_C,
+    QS500_SPD_SEG_D,
+    QS500_SPD_SEG_E,
+    QS500_SPD_SEG_F,
+    QS500_SPD_SEG_G
+};
+
+typedef struct {
+    uint16_t u4_da;
+    uint16_t u4_db;
+    uint16_t u4_dc;
+    uint16_t u2_da;
+    uint16_t u2_db;
+    uint16_t u2_dc;
+    uint16_t u7_da;
+    uint16_t u7_db;
+    uint16_t u7_dc;
+} QS500_DiagFrame_t;
+
+/* 图标/灯位巡检帧：每帧只点亮一组关键位，便于实板对照排查映射。 */
+static const QS500_DiagFrame_t QS500_LAMP_DIAG_FRAMES[] = {
+    {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    {QS500_DA_READY_1 | QS500_DA_READY_2, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    /* DA30/DA31 跨芯片定位：依次在 U4/U2/U7 的 DA 组点亮 OUT2/OUT3。 */
+    {QS500_U4_OUT(2) | QS500_U4_OUT(3), 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    {0U, 0U, 0U, QS500_U2_OUT(2) | QS500_U2_OUT(3), 0U, 0U, 0U, 0U, 0U},
+    {0U, 0U, 0U, 0U, 0U, 0U, QS500_U7_OUT(2) | QS500_U7_OUT(3), 0U, 0U},
+    {QS500_DA_LEFT_TURN, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    {QS500_DA_RIGHT_TURN, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    {QS500_DA_HEADLIGHT, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    {QS500_DA_MARKER_LIGHT, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    {QS500_DA_CRUISE, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    {QS500_DA_GEAR_ICON | QS500_G8_SEG_A | QS500_G8_SEG_B | QS500_G8_SEG_C | QS500_G8_SEG_D | QS500_G8_SEG_E | QS500_G8_SEG_F | QS500_G8_SEG_G, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    {0U, QS500_DB_FOG_LIGHT, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    {0U, 0U, QS500_DC_TCS, 0U, 0U, 0U, 0U, 0U, 0U},
+    {0U, 0U, QS500_DC_KMH, 0U, 0U, 0U, 0U, 0U, 0U},
+    {0U, QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_C | QS500_SPD_SEG_D | QS500_SPD_SEG_E | QS500_SPD_SEG_F | QS500_SPD_SEG_G, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    {0U, 0U, QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_C | QS500_SPD_SEG_D | QS500_SPD_SEG_E | QS500_SPD_SEG_F | QS500_SPD_SEG_G, 0U, 0U, 0U, 0U, 0U, 0U},
+    {0U, 0U, 0U, QS500_DA_UV_ICON, 0U, 0U, 0U, 0U, 0U},
+    {0U, 0U, 0U, QS500_DA_SOC_LABEL, 0U, 0U, 0U, 0U, 0U},
+    {0U, 0U, 0U, 0U, 0U, QS500_SOC_HUND_ONE_DC20, 0U, 0U, 0U},
+    {0U, 0U, 0U, 0U, 0U, QS500_SOC_HUND_ONE_DC21, 0U, 0U, 0U},
+    {0U, 0U, 0U, 0U, 0U, QS500_SOC_HUND_ONE_MASK, 0U, 0U, 0U},
+    {0U, 0U, 0U, 0U, 0U, (QS500_U2_OUT(2) | QS500_U2_OUT(3) | QS500_U2_OUT(4) | QS500_U2_OUT(5) | QS500_U2_OUT(6) | QS500_U2_OUT(7) | QS500_U2_OUT(8)), 0U, 0U, 0U},
+    {0U, 0U, 0U, 0U, 0U, (QS500_U2_OUT(9) | QS500_U2_OUT(10) | QS500_U2_OUT(11) | QS500_U2_OUT(12) | QS500_U2_OUT(13) | QS500_U2_OUT(14) | QS500_U2_OUT(15)), 0U, 0U, 0U},
+    {0U, 0U, 0U, QS500_DA_BATT_FRAME_MASK, QS500_DB_BATT_FRAME_MASK, 0U, 0U, 0U, 0U},
+    {0U, 0U, 0U, (QS500_DA_BATT_FRAME_MASK | QS500_BATT_LV1 | QS500_BATT_LV2), (QS500_DB_BATT_FRAME_MASK | QS500_BATT_LV3 | QS500_BATT_LV4 | QS500_BATT_LV5), 0U, 0U, 0U, 0U},
+    {0U, 0U, 0U, QS500_BATT_LV1, 0U, 0U, 0U, 0U, 0U},
+    {0U, 0U, 0U, QS500_BATT_LV2, 0U, 0U, 0U, 0U, 0U},
+    {0U, 0U, 0U, 0U, QS500_BATT_LV3, 0U, 0U, 0U, 0U},
+    {0U, 0U, 0U, 0U, QS500_BATT_LV4, 0U, 0U, 0U, 0U},
+    {0U, 0U, 0U, 0U, QS500_BATT_LV5, 0U, 0U, 0U, 0U},
+    {0U, 0U, 0U, 0U, QS500_DB_NFC_ICON, 0U, 0U, 0U, 0U},
+    {0U, 0U, 0U, 0U, 0U, 0U, 0U, QS500_DB_ODO_ICON, 0U},
+    {0U, 0U, 0U, 0U, 0U, 0U, 0U, QS500_DB_KM_ICON, 0U},
+    {0U, 0U, 0U, 0U, 0U, 0U, (QS500_U7_OUT(2) | QS500_U7_OUT(3) | QS500_U7_OUT(4) | QS500_U7_OUT(5) | QS500_U7_OUT(6) | QS500_U7_OUT(7) | QS500_U7_OUT(8)), 0U, 0U},
+    {0U, 0U, 0U, 0U, 0U, 0U, (QS500_U7_OUT(9) | QS500_U7_OUT(10) | QS500_U7_OUT(11) | QS500_U7_OUT(12)), (QS500_U7_OUT(0) | QS500_U7_OUT(1) | QS500_U7_OUT(2)), 0U},
+    {0U, 0U, 0U, 0U, 0U, 0U, 0U, (QS500_U7_OUT(3) | QS500_U7_OUT(4) | QS500_U7_OUT(5) | QS500_U7_OUT(6) | QS500_U7_OUT(7) | QS500_U7_OUT(8) | QS500_U7_OUT(9)), 0U},
+    {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, QS500_DC_MOTOR_FAULT},
+    {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, QS500_DC_CTRL_FAULT},
+    {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, QS500_DC_BRAKE_FAULT},
+    {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, QS500_DC_THROTTLE_FAULT},
+    {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, QS500_DC_LOGO_MASK}
 };
 
 /* QS500 挡位 8 数码段码表：索引 0~9 对应显示数字 0~9。 */
@@ -258,6 +329,18 @@ static const uint16_t QS500_GEAR_DIGIT_MASK[10] = {
 
 #ifndef FEATURE_QS500_SOC_FROM_ADC
 #define FEATURE_QS500_SOC_FROM_ADC 0U
+#endif
+
+#if defined(PROJECT_TARGET_QS500)
+#ifndef QS500_SPEED_DIAG_ENABLE
+#define QS500_SPEED_DIAG_ENABLE 0U
+#endif
+#ifndef QS500_SPEED_DIAG_MODE
+#define QS500_SPEED_DIAG_MODE 0U
+#endif
+#ifndef QS500_SPEED_DIAG_STEP_MS
+#define QS500_SPEED_DIAG_STEP_MS 300U
+#endif
 #endif
 
 /* g_yxt_data.soc 映射后的显示状态：
@@ -651,6 +734,76 @@ void App_UI_Logic_Task(void) {
         App_UI_Init();
         return;
     }
+
+#if defined(PROJECT_TARGET_QS500) && (QS500_SPEED_DIAG_ENABLE == 1U)
+    /* QS500 速度区临时诊断：
+     * 该分支直接构建速度显示位图并返回，绕开业务状态机，便于快速定位段位映射/级联问题。
+     */
+    {
+        static uint32_t s_diag_last_ms = 0U;
+        static uint8_t s_diag_speed = 1U;
+        static uint8_t s_diag_phase = 0U;
+        uint16_t u4_db = 0U;
+        uint16_t u4_dc = QS500_DC_KMH;
+
+        if ((sys_tick_1ms - s_diag_last_ms) >= QS500_SPEED_DIAG_STEP_MS) {
+            s_diag_last_ms = sys_tick_1ms;
+#if (QS500_SPEED_DIAG_MODE == 0U)
+            s_diag_speed++;
+            if (s_diag_speed > 99U) {
+                s_diag_speed = 1U;
+            }
+#elif (QS500_SPEED_DIAG_MODE == 1U)
+            s_diag_phase++;
+            if (s_diag_phase >= 16U) {
+                s_diag_phase = 0U;
+            }
+#else
+            s_diag_phase++;
+            if (s_diag_phase >= (uint8_t)(sizeof(QS500_LAMP_DIAG_FRAMES) / sizeof(QS500_LAMP_DIAG_FRAMES[0]))) {
+                s_diag_phase = 0U;
+            }
+#endif
+        }
+
+#if (QS500_SPEED_DIAG_MODE == 0U)
+        u4_db = QS500_SPD_DIGIT_MASK[(s_diag_speed / 10U) % 10U];
+        u4_dc |= QS500_SPD_DIGIT_MASK[s_diag_speed % 10U];
+#elif (QS500_SPEED_DIAG_MODE == 1U)
+        if (s_diag_phase < 7U) {
+            u4_db = QS500_SPD_SEG_SINGLE_MASK[s_diag_phase];
+        } else if (s_diag_phase < 14U) {
+            u4_dc |= QS500_SPD_SEG_SINGLE_MASK[s_diag_phase - 7U];
+        } else if (s_diag_phase == 14U) {
+            u4_db = QS500_SPD_DIGIT_MASK[8U];
+            u4_dc |= QS500_SPD_DIGIT_MASK[8U];
+        }
+#else
+        g_qs500_scan_u4[QS500_GROUP_DA] = QS500_LAMP_DIAG_FRAMES[s_diag_phase].u4_da;
+        g_qs500_scan_u4[QS500_GROUP_DB] = QS500_LAMP_DIAG_FRAMES[s_diag_phase].u4_db;
+        g_qs500_scan_u4[QS500_GROUP_DC] = QS500_LAMP_DIAG_FRAMES[s_diag_phase].u4_dc;
+        g_qs500_scan_u2[QS500_GROUP_DA] = QS500_LAMP_DIAG_FRAMES[s_diag_phase].u2_da;
+        g_qs500_scan_u2[QS500_GROUP_DB] = QS500_LAMP_DIAG_FRAMES[s_diag_phase].u2_db;
+        g_qs500_scan_u2[QS500_GROUP_DC] = QS500_LAMP_DIAG_FRAMES[s_diag_phase].u2_dc;
+        g_qs500_scan_u7[QS500_GROUP_DA] = QS500_LAMP_DIAG_FRAMES[s_diag_phase].u7_da;
+        g_qs500_scan_u7[QS500_GROUP_DB] = QS500_LAMP_DIAG_FRAMES[s_diag_phase].u7_db;
+        g_qs500_scan_u7[QS500_GROUP_DC] = QS500_LAMP_DIAG_FRAMES[s_diag_phase].u7_dc;
+#endif
+
+#if (QS500_SPEED_DIAG_MODE == 0U) || (QS500_SPEED_DIAG_MODE == 1U)
+        g_qs500_scan_u4[QS500_GROUP_DA] = 0U;
+        g_qs500_scan_u4[QS500_GROUP_DB] = u4_db;
+        g_qs500_scan_u4[QS500_GROUP_DC] = u4_dc;
+        g_qs500_scan_u2[QS500_GROUP_DA] = 0U;
+        g_qs500_scan_u2[QS500_GROUP_DB] = 0U;
+        g_qs500_scan_u2[QS500_GROUP_DC] = 0U;
+        g_qs500_scan_u7[QS500_GROUP_DA] = 0U;
+        g_qs500_scan_u7[QS500_GROUP_DB] = 0U;
+        g_qs500_scan_u7[QS500_GROUP_DC] = 0U;
+#endif
+        return;
+    }
+#endif
 
     /* 2. 上电自检阶段：显示全亮，用于产测/起板时确认灯段、图标、扫描组是否都能点亮。
      * 自检期间不显示真实速度和电量，避免业务数据影响硬件链路判断。
