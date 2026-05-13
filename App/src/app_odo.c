@@ -253,20 +253,25 @@ void App_ODO_Task(void)
 {
     uint32_t now_ms = sys_tick_1ms;
     uint32_t dt_ms = now_ms - s_odo_last_calc_ms;
+    bool is_run_mode;
 
     if (dt_ms == 0U) {
         return;
     }
     s_odo_last_calc_ms = now_ms;
+    is_run_mode = App_Work_IsMode(APP_WORK_MODE_WORK);
 
     /* 只在 RUN 模式下累计行驶里程。 */
-    if (App_Work_IsMode(APP_WORK_MODE_WORK)) {
+    if (is_run_mode) {
         App_ODO_IntegrateSpeed(g_yxt_data.speed, dt_ms);
 
         /* 步进保存触发：总里程每增长 N*0.1km 即置位保存请求。 */
         if ((g_app_odo_status.total_01km - s_odo_last_saved_01km) >= APP_ODO_SAVE_STEP_01KM) {
             s_odo_save_pending = true;
         }
+    } else if (s_odo_save_pending) {
+        /* 非 RUN 态消费保存请求：把 RUN 阶段累积的待保存里程在空闲时落盘。 */
+        (void)App_ODO_SaveToFlash();
     }
 }
 

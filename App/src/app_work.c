@@ -35,10 +35,12 @@ static uint8_t s_app_work_adc_on_confirm_cnt = 0U;
 /* ADC 下电确认计数：连续满足下电阈值才判定下电。 */
 static uint8_t s_app_work_adc_off_confirm_cnt = 0U;
 #endif
+#if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_NFC_WS1850
 /* 刷卡上下电防连触锁：锁定期间忽略新的 MATCH 事件。 */
 static bool s_app_work_card_toggle_lock = false;
 /* 刷卡防连触锁超时时间戳（ms）。 */
 static uint32_t s_app_work_card_toggle_lock_until_ms = 0U;
+#endif
 /* OFF 模式下 UNMATCH 提示有效截止时间戳（ms）。 */
 static uint32_t s_app_work_off_unmatch_hint_until_ms = 0U;
 
@@ -95,6 +97,7 @@ static bool App_Work_TimeExpired(uint32_t now_ms, uint32_t deadline_ms)
  *       1) 锁定超时；
  *       2) 卡片离开感应区（不再 matched）。
  */
+#if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_NFC_WS1850
 static bool App_Work_CanAcceptMatchEvent(bool is_matched, uint32_t now_ms)
 {
     if (!s_app_work_card_toggle_lock) {
@@ -108,6 +111,7 @@ static bool App_Work_CanAcceptMatchEvent(bool is_matched, uint32_t now_ms)
 
     return false;
 }
+#endif
 
 /**
  * @brief 判定 RUN 模式是否已满足“允许下电”的最小保持时间。
@@ -247,8 +251,10 @@ void App_Work_Init(void)
     s_app_work_adc_on_confirm_cnt = 0U;
     s_app_work_adc_off_confirm_cnt = 0U;
 #endif
+#if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_NFC_WS1850
     s_app_work_card_toggle_lock = false;
     s_app_work_card_toggle_lock_until_ms = 0U;
+#endif
     s_app_work_off_unmatch_hint_until_ms = 0U;
     App_Work_ApplyModeEntry(App_Work_SelectStandbyMode());
 }
