@@ -1271,11 +1271,11 @@ void App_UI_Logic_Task(void) {
             {
                 uint32_t phase_elapsed_ms = sys_tick_1ms - s_qs500_mileage_phase_start_ms;
                 if (phase_elapsed_ms < QS500_VOLTAGE_SET_PREVIEW_MS) {
-                    uint16_t bat_voltage_10mv = bsp_adc_get_battery_voltage_10mv();
+                    uint8_t bat_set = bsp_adc_get_battery_set();
                     uint8_t bat_voltage_set = 60U;
-                    if (bat_voltage_10mv <= C_AUTO_VOL_48V_MAX) {
+                    if (bat_set == 0U) {
                         bat_voltage_set = 48U;
-                    } else if (bat_voltage_10mv >= C_AUTO_VOL_72V_MIN) {
+                    } else if (bat_set == 2U) {
                         bat_voltage_set = 72U;
                     }
                     mileage_digits3[0] = (uint8_t)(bat_voltage_set / 10U);

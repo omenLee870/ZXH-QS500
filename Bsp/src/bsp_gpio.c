@@ -124,4 +124,12 @@ void BSP_GPIO_Init(void)
     std_gpio_init(GPIO_ADC_PORT, &gpio_init);
 #endif
 
+#if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_SOC_FROM_ADC && FEATURE_QS500_DYQH_FORCE_60V
+    /* DYQH（PC1）为外部电压档位强制输入：高电平强制 60V 档位。 */
+    gpio_init.pin         = GPIO_DYQH_PIN;
+    gpio_init.mode        = GPIO_MODE_INPUT;
+    gpio_init.pull        = GPIO_NOPULL;
+    std_gpio_init(GPIO_DYQH_PORT, &gpio_init);
+#endif
+
 }

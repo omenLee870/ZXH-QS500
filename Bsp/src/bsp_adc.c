@@ -48,6 +48,12 @@
 #ifndef C_BAT_LEVEL_DEBOUNCE_COUNT
 #define C_BAT_LEVEL_DEBOUNCE_COUNT             (30U)
 #endif
+#ifndef FEATURE_QS500_DYQH_FORCE_60V
+#define FEATURE_QS500_DYQH_FORCE_60V           (0U)
+#endif
+#ifndef DYQH_ACTIVE_HIGH
+#define DYQH_ACTIVE_HIGH                       (1U)
+#endif
 #ifndef C_BAT_LOW_SPLIT_DELTA_10MV
 #define C_BAT_LOW_SPLIT_DELTA_10MV             (15U)
 #endif
@@ -107,7 +113,28 @@ static uint8_t s_bat_debounce = 0U;
 /* 自动电压档位识别状态：仅在上电初期未锁定前参与更新。 */
 static uint8_t s_auto_range_cnt = 0U;
 static uint8_t s_auto_range_done = 0U;
+/* DYQH 强制状态上一次采样值，用于检测“高->低”切换并恢复自适应判档。 */
+static bool s_dyqh_force_last = false;
 #endif
+
+/**
+ * @brief 读取 DYQH 强制档位输入状态。
+ * @retval true  DYQH 命中强制条件（当前强制 60V 档）。
+ * @retval false DYQH 未命中，维持原电压自适应逻辑。
+ */
+static bool BSP_ADC_IsDyqhForce60V(void)
+{
+#if FEATURE_QS500_DYQH_FORCE_60V
+    bool pin_level = std_gpio_get_input_pin(GPIO_DYQH_PORT, GPIO_DYQH_PIN);
+#if DYQH_ACTIVE_HIGH
+    return pin_level;
+#else
+    return (!pin_level);
+#endif
+#else
+    return false;
+#endif
+}
 
 /**
  * @brief 同步读取指定 ADC 通道原始值。
@@ -275,22 +302,31 @@ void bsp_adc_battery_force_update_fast(void)
     }
     s_bat_adc_inited = true;
 
+    if (BSP_ADC_IsDyqhForce60V()) {
+        /* DYQH 为高时，直接按 60V 档位处理。 */
+        s_bat_set = 1U;
 #if C_AUTO_VOL_RANGE
-    if (s_bat_voltage_10mv >= C_AUTO_VOL_72V_MIN) {
-        s_bat_set = 2U;
-    } else if (s_bat_voltage_10mv <= C_AUTO_VOL_48V_MAX) {
-        s_bat_set = 0U;
-    } else {
-        s_bat_set = 1U;
-    }
-    s_auto_range_done = 1U;
-    s_auto_range_cnt = 30U;
-#else
-    s_bat_set = (uint8_t)C_BAT_DEFAULT_SET;
-    if (s_bat_set > 2U) {
-        s_bat_set = 1U;
-    }
+        s_auto_range_done = 1U;
+        s_auto_range_cnt = 30U;
 #endif
+    } else {
+#if C_AUTO_VOL_RANGE
+        if (s_bat_voltage_10mv >= C_AUTO_VOL_72V_MIN) {
+            s_bat_set = 2U;
+        } else if (s_bat_voltage_10mv <= C_AUTO_VOL_48V_MAX) {
+            s_bat_set = 0U;
+        } else {
+            s_bat_set = 1U;
+        }
+        s_auto_range_done = 1U;
+        s_auto_range_cnt = 30U;
+#else
+        s_bat_set = (uint8_t)C_BAT_DEFAULT_SET;
+        if (s_bat_set > 2U) {
+            s_bat_set = 1U;
+        }
+#endif
+    }
 
     s_bat_state = BSP_ADC_CalcBatteryLevelByVoltage(s_bat_set, s_bat_voltage_10mv);
     s_bat_buf = s_bat_state;
@@ -352,6 +388,7 @@ void bsp_adc_battery_update_100ms(void)
 #if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_SOC_FROM_ADC
     uint32_t adc_sum = 0U;
     uint32_t vol_sum = 0U;
+    bool dyqh_force_60v = BSP_ADC_IsDyqhForce60V();
 
     /* 原始 ADC 滑动窗口：最新样本放在 0 号位，其余样本后移。 */
     for (uint8_t i = 15U; i > 0U; i--) {
@@ -390,25 +427,43 @@ void bsp_adc_battery_update_100ms(void)
 
 #if C_AUTO_VOL_RANGE
     {
-        /* 自动电压档位只在上电初期判断一次，等滤波窗口稳定后再确定 48/60/72V 系统。 */
-        if (!s_auto_range_done) {
-            s_auto_range_cnt++;
-            if (s_auto_range_cnt >= 30U) {
-                if (s_bat_voltage_10mv >= C_AUTO_VOL_72V_MIN) {
-                    s_bat_set = 2U;
-                } else if (s_bat_voltage_10mv <= C_AUTO_VOL_48V_MAX) {
-                    s_bat_set = 0U;
-                } else {
-                    s_bat_set = 1U;
+        /* DYQH 从高切到低后，重新开启自动判档窗口。 */
+        if ((!dyqh_force_60v) && s_dyqh_force_last) {
+            s_auto_range_done = 0U;
+            s_auto_range_cnt = 0U;
+        }
+        s_dyqh_force_last = dyqh_force_60v;
+
+        if (dyqh_force_60v) {
+            /* DYQH 为高时，电池系统档位固定为 60V。 */
+            s_bat_set = 1U;
+            s_auto_range_done = 1U;
+            s_auto_range_cnt = 30U;
+        } else {
+            /* 自动电压档位只在上电初期判断一次，等滤波窗口稳定后再确定 48/60/72V 系统。 */
+            if (!s_auto_range_done) {
+                s_auto_range_cnt++;
+                if (s_auto_range_cnt >= 30U) {
+                    if (s_bat_voltage_10mv >= C_AUTO_VOL_72V_MIN) {
+                        s_bat_set = 2U;
+                    } else if (s_bat_voltage_10mv <= C_AUTO_VOL_48V_MAX) {
+                        s_bat_set = 0U;
+                    } else {
+                        s_bat_set = 1U;
+                    }
+                    s_auto_range_done = 1U;
                 }
-                s_auto_range_done = 1U;
             }
         }
     }
 #else
-    /* 未启用自动识别时使用目标板默认电压档位，并限制到合法范围。 */
-    s_bat_set = (uint8_t)C_BAT_DEFAULT_SET;
-    if (s_bat_set > 2U) s_bat_set = 1U;
+    if (dyqh_force_60v) {
+        s_bat_set = 1U;
+    } else {
+        /* 未启用自动识别时使用目标板默认电压档位，并限制到合法范围。 */
+        s_bat_set = (uint8_t)C_BAT_DEFAULT_SET;
+        if (s_bat_set > 2U) s_bat_set = 1U;
+    }
 #endif
 
     /* 根据当前电压档位和滤波电压更新稳定电量等级。 */

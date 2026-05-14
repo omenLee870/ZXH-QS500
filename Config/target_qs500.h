@@ -199,6 +199,14 @@
 #define FEATURE_QS500_BATT_FROM_ADC     (1U)
 /* 按老项目方案：VBGR 反算 VDD + 分压比 + 自动电压档位。 */
 #define FEATURE_QS500_SOC_FROM_ADC      (1U)
+/* DYQH（PC1）电压档位强制输入：
+ * 外部上拉 5V，检测为高电平时强制按 60V 档位；
+ * 低电平时维持现有电压自适应逻辑（48/60/72V）。
+ */
+#define FEATURE_QS500_DYQH_FORCE_60V    (1U)
+#define GPIO_DYQH_PORT                  GPIOC
+#define GPIO_DYQH_PIN                   GPIO_PIN_1
+#define DYQH_ACTIVE_HIGH                (1U)
 #define C_BAT_ADC_DIV                   (23U)   /* 分压比=(Rtop+Rbottom)/Rbottom */
 #define C_BAT_ADC_CAL_DEN               (40600U)/* 电压校准分母：57.0V实测约显示56.5V，由40960微调 */
 #define C_AUTO_VOL_RANGE                (1U)    /* 1=自动识别48/60/72V */
