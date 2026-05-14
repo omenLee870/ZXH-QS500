@@ -130,9 +130,9 @@ static const uint16_t QS500_SOC_ONES_SEG_MAP[7] = {
 #define QS500_DA_BATT_FRAME_MASK (QS500_U2_OUT(1) | QS500_U2_OUT(2) | QS500_U2_OUT(3) | QS500_U2_OUT(4) | \
                                   QS500_U2_OUT(5) | QS500_U2_OUT(6) | QS500_U2_OUT(8) | QS500_U2_OUT(9) | \
                                   QS500_U2_OUT(10) | QS500_U2_OUT(12) | QS500_U2_OUT(13) | QS500_U2_OUT(14))
-#define QS500_DB_BATT_FRAME_MASK (QS500_U2_OUT(4) | QS500_U2_OUT(5) | QS500_U2_OUT(6) | QS500_U2_OUT(8) | \
-                                  QS500_U2_OUT(9) | QS500_U2_OUT(10) | QS500_U2_OUT(11) | QS500_U2_OUT(12) | \
-                                  QS500_U2_OUT(13))
+#define QS500_DB_BATT_FRAME_MASK (QS500_U2_OUT(0) | QS500_U2_OUT(1) | QS500_U2_OUT(2) | QS500_U2_OUT(4) | \
+                                  QS500_U2_OUT(5) | QS500_U2_OUT(6) | QS500_U2_OUT(8) | QS500_U2_OUT(9) | \
+                                  QS500_U2_OUT(10) | QS500_U2_OUT(11) | QS500_U2_OUT(12) | QS500_U2_OUT(13))
 
 /* --- LED3（U7） --- */
 #define QS500_DB_ODO_ICON       QS500_U7_OUT(10)  /* ODO */
