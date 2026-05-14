@@ -221,23 +221,23 @@
 #define C_BAT_LEVEL_DEBOUNCE_COUNT      (30U)   /* 电量格缓变计数 */
 
 /* 48V 电池阈值（单位 10mV），低到高对应 0~4 格分界。 */
-#define C_BAT_48V_0                     (4250U)
-#define C_BAT_48V_1                     (440U)
-#define C_BAT_48V_2                     (4500U)
-#define C_BAT_48V_3                     (4650U)
-#define C_BAT_48V_4                     (4800U)
+#define C_BAT_48V_0                     (4300U)
+#define C_BAT_48V_1                     (4450U)
+#define C_BAT_48V_2                     (4550U)
+#define C_BAT_48V_3                     (4700U)
+#define C_BAT_48V_4                     (4850U)
 /* 60V 电池阈值（单位 10mV），低到高对应 0~4 格分界。 */
-#define C_BAT_60V_0                     (5250U)
-#define C_BAT_60V_1                     (5400U)
-#define C_BAT_60V_2                     (5600U)
-#define C_BAT_60V_3                     (5850U)
-#define C_BAT_60V_4                     (6000U)
+#define C_BAT_60V_0                     (5300U)
+#define C_BAT_60V_1                     (5450U)
+#define C_BAT_60V_2                     (5650U)
+#define C_BAT_60V_3                     (5900U)
+#define C_BAT_60V_4                     (6050U)
 /* 72V 电池阈值（单位 10mV），低到高对应 0~4 格分界。 */
-#define C_BAT_72V_0                     (6350U)
-#define C_BAT_72V_1                     (6600U)
-#define C_BAT_72V_2                     (6800U)
-#define C_BAT_72V_3                     (7000U)
-#define C_BAT_72V_4                     (7200U)
+#define C_BAT_72V_0                     (6400U)
+#define C_BAT_72V_1                     (6650U)
+#define C_BAT_72V_2                     (6850U)
+#define C_BAT_72V_3                     (7050U)
+#define C_BAT_72V_4                     (7250U)
 
 /* --- 业务/APP配置 --- */
 /* UI 上电/显示策略：控制自检时长、开机动画步进、SOC 快速段和保持时间。 */

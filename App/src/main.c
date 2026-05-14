@@ -119,7 +119,7 @@ int main(void)
     std_delay_init();
     BSP_GPIO_Init();
     BSP_Timer_Init(); 
-#if FEATURE_LIGHT_SENSOR_ADC
+#if FEATURE_LIGHT_SENSOR_ADC 
     BSP_ADC_Init();
 #endif
 

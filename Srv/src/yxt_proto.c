@@ -29,7 +29,7 @@
 
 /* 速度换算系数，用于霍尔脉冲模式；调大显示速度变慢，调小显示速度变快。 */
 #ifndef C_YXT_SPEED
-#define C_YXT_SPEED        18
+#define C_YXT_SPEED        17
 #endif
 
 #ifndef R_YXT_SPEED_SET
