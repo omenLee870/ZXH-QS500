@@ -23,6 +23,9 @@
 #ifndef YXT_INPUT_INVERTED
 #define YXT_INPUT_INVERTED             (1U)
 #endif
+#ifndef YXT_BOOT_PULL_LOW_MS
+#define YXT_BOOT_PULL_LOW_MS           (0U)
+#endif
 
 /* 速度换算系数，用于霍尔脉冲模式；调大显示速度变慢，调小显示速度变快。 */
 #ifndef C_YXT_SPEED
@@ -137,6 +140,61 @@ static uint32_t s_yxt_last_valid_ms = 0;
 static uint8_t s_yxt_recover_valid_cnt = 0;
 /* 系统毫秒节拍，由调度任务用于判断通信超时。 */
 extern volatile uint32_t sys_tick_1ms;
+
+static bool YXT_Read_Input_Level(void)
+{
+#if (YXT_INPUT_INVERTED != 0U)
+    /* 输入硬件反相时，软件侧翻转。 */
+    return !std_gpio_get_input_pin(GPIO_YXT_PORT, GPIO_YXT_PIN);
+#else
+    /* 输入硬件不反相，直接采样。 */
+    return std_gpio_get_input_pin(GPIO_YXT_PORT, GPIO_YXT_PIN);
+#endif
+}
+
+#if (YXT_BOOT_PULL_LOW_MS > 0U)
+static bool s_yxt_boot_pull_low_active = true;
+
+static void YXT_Config_Input_After_Boot_Pull_Low(void)
+{
+    std_gpio_init_t gpio_init;
+
+    gpio_init.pin         = GPIO_YXT_PIN;
+    gpio_init.mode        = GPIO_MODE_INPUT;
+    gpio_init.pull        = GPIO_PULLUP;
+    gpio_init.output_type = GPIO_OUTPUT_PUSHPULL;
+    gpio_init.alternate   = 0U;
+    std_gpio_init(GPIO_YXT_PORT, &gpio_init);
+
+    s_yxt_core.step = 0U;
+    s_yxt_core.low_cnt = 0U;
+    s_yxt_core.high_cnt = 0U;
+    s_yxt_core.timeout_cnt = 0U;
+    s_yxt_core.frame_ready = false;
+    s_yxt_core.old_level = YXT_Read_Input_Level();
+    s_yxt_comm_monitor_inited = true;
+    s_yxt_last_valid_ms = sys_tick_1ms;
+    s_yxt_recover_valid_cnt = 0U;
+    for (uint8_t i = 0U; i < YXT_FRAME_BUFFER_BYTES; i++) {
+        s_yxt_core.buf[i] = 0U;
+    }
+}
+
+static bool YXT_Is_Boot_Pull_Low_Active(void)
+{
+    if (!s_yxt_boot_pull_low_active) {
+        return false;
+    }
+
+    if (sys_tick_1ms < YXT_BOOT_PULL_LOW_MS) {
+        return true;
+    }
+
+    s_yxt_boot_pull_low_active = false;
+    YXT_Config_Input_After_Boot_Pull_Low();
+    return false;
+}
+#endif
 
 /**
  * @brief 一线通离线时，将输出状态逆向初始化为默认值。
@@ -381,13 +439,13 @@ static uint8_t Apply_SOC_Display(uint8_t raw_soc_percent)
  */
 void YXT_Sampling_Handler(void) {
     bool cur_level;
-#if (YXT_INPUT_INVERTED != 0U)
-    /* 输入硬件反相时，软件侧翻转。 */
-    cur_level = !std_gpio_get_input_pin(GPIO_YXT_PORT, GPIO_YXT_PIN);
-#else
-    /* 输入硬件不反相，直接采样。 */
-    cur_level = std_gpio_get_input_pin(GPIO_YXT_PORT, GPIO_YXT_PIN);
+#if (YXT_BOOT_PULL_LOW_MS > 0U)
+    if (YXT_Is_Boot_Pull_Low_Active()) {
+        return;
+    }
 #endif
+
+    cur_level = YXT_Read_Input_Level();
     
     /* 长时间没有有效边沿时丢弃当前半帧，等待下一次同步低电平。 */
     if (++s_yxt_core.timeout_cnt > 500) {

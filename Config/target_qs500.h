@@ -102,6 +102,8 @@
 /* 一线通采样输入（已确认：MCU-YXT -> PB5），由 TIM1 100us 中断采样。 */
 #define GPIO_YXT_PORT                   GPIOB
 #define GPIO_YXT_PIN                    GPIO_PIN_5
+/* 上电先将 YXT 引脚输出低电平，保持指定时间后再切回输入通信。 */
+#define YXT_BOOT_PULL_LOW_MS            (1000U)
 /* QS500 实板链路按非反相处理 */
 #define YXT_INPUT_INVERTED              (0U)
 
@@ -127,12 +129,12 @@
 #define NY8_DAT_TIMEOUT_MS              (60U)   /* 开关有效期：5ms周期上报，超60ms无帧判关灯/离线 */
 #define NY8_DAT_ACTIVE_HIGH             (1U)    /* bit=1 对应高电平 */
 /* NY8 原始帧位映射：宏值为 frame 中真实二进制 bit 位号。
- * 实测帧值：右转=0x10，左转=0x08，大灯=0x04，示廓=0x01，雾灯=0x20。
+ * 实测帧值：左转=0x10，右转=0x08，大灯=0x04，示廓=0x01，雾灯=0x20。
  */
 #define NY8_DAT_MARKER_BIT              (0U)    /* 000001 */
 #define NY8_DAT_HEADLIGHT_BIT           (2U)    /* 000100 */
-#define NY8_DAT_LEFT_BIT                (3U)    /* 001000 */
-#define NY8_DAT_RIGHT_BIT               (4U)    /* 010000 */
+#define NY8_DAT_LEFT_BIT                (4U)    /* 010000 */
+#define NY8_DAT_RIGHT_BIT               (3U)    /* 001000 */
 #define NY8_DAT_FOG_BIT                 (5U)    /* 100000 */
 
 /* NFC（WS1850T）I2C 接口与复位脚

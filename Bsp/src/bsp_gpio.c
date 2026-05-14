@@ -79,11 +79,19 @@ void BSP_GPIO_Init(void)
     std_gpio_set_pin(GPIO_SM_PORT_A, PIN_SM_OE);
 #endif
 
-    /* 一线通为输入采样信号，开启上拉可降低空闲/断线时的悬空干扰。 */
+    /* 一线通默认是输入采样；QS500 可在上电阶段先主动拉低一段时间配合外部硬件启动。 */
     gpio_init.pin         = GPIO_YXT_PIN;
+#if defined(PROJECT_TARGET_QS500) && FEATURE_YXT_COMM && (YXT_BOOT_PULL_LOW_MS > 0U)
+    gpio_init.mode        = GPIO_MODE_OUTPUT;
+    gpio_init.output_type = GPIO_OUTPUT_PUSHPULL;
+    gpio_init.pull        = GPIO_NOPULL;
+    std_gpio_init(GPIO_YXT_PORT, &gpio_init);
+    std_gpio_reset_pin(GPIO_YXT_PORT, GPIO_YXT_PIN);
+#else
     gpio_init.mode        = GPIO_MODE_INPUT;
     gpio_init.pull        = GPIO_PULLUP;
     std_gpio_init(GPIO_YXT_PORT, &gpio_init);
+#endif
 
 #if FEATURE_QS500_NY8_LAMP
     /* NY8 DAT 由 TIM1 100us 中断采样解码，因此这里只配置为稳定输入。 */
