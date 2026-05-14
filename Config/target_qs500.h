@@ -199,11 +199,14 @@
 #define FEATURE_QS500_BATT_FROM_ADC     (1U)
 /* 按老项目方案：VBGR 反算 VDD + 分压比 + 自动电压档位。 */
 #define FEATURE_QS500_SOC_FROM_ADC      (1U)
-/* DYQH（PC1）电压档位强制输入：
- * 外部上拉 5V，检测为高电平时强制按 60V 档位；
- * 低电平时维持现有电压自适应逻辑（48/60/72V）。
+/* DYQH（PC1）电压档位输入策略：
+ * 外部上拉 5V，检测为高电平时固定 60V 档位；
+ * 检测为低电平时默认固定 72V 档位；
+ * ADC 自动判档（48/60/72）作为预留功能，通过开关宏按需启用。
  */
 #define FEATURE_QS500_DYQH_FORCE_60V    (1U)
+#define FEATURE_QS500_DYQH_LOW_USE_AUTO_RANGE (0U) /* 0=低电平固定档位，1=低电平启用ADC自动判档(预留) */
+#define C_DYQH_LOW_DEFAULT_SET          (2U)       /* 低电平默认档位：0=48V,1=60V,2=72V */
 #define GPIO_DYQH_PORT                  GPIOC
 #define GPIO_DYQH_PIN                   GPIO_PIN_1
 #define DYQH_ACTIVE_HIGH                (1U)

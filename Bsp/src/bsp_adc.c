@@ -51,6 +51,12 @@
 #ifndef FEATURE_QS500_DYQH_FORCE_60V
 #define FEATURE_QS500_DYQH_FORCE_60V           (0U)
 #endif
+#ifndef FEATURE_QS500_DYQH_LOW_USE_AUTO_RANGE
+#define FEATURE_QS500_DYQH_LOW_USE_AUTO_RANGE  (0U)
+#endif
+#ifndef C_DYQH_LOW_DEFAULT_SET
+#define C_DYQH_LOW_DEFAULT_SET                 (2U)
+#endif
 #ifndef DYQH_ACTIVE_HIGH
 #define DYQH_ACTIVE_HIGH                       (1U)
 #endif
@@ -310,7 +316,8 @@ void bsp_adc_battery_force_update_fast(void)
         s_auto_range_cnt = 30U;
 #endif
     } else {
-#if C_AUTO_VOL_RANGE
+#if FEATURE_QS500_DYQH_LOW_USE_AUTO_RANGE
+    #if C_AUTO_VOL_RANGE
         if (s_bat_voltage_10mv >= C_AUTO_VOL_72V_MIN) {
             s_bat_set = 2U;
         } else if (s_bat_voltage_10mv <= C_AUTO_VOL_48V_MAX) {
@@ -320,11 +327,23 @@ void bsp_adc_battery_force_update_fast(void)
         }
         s_auto_range_done = 1U;
         s_auto_range_cnt = 30U;
-#else
+    #else
         s_bat_set = (uint8_t)C_BAT_DEFAULT_SET;
         if (s_bat_set > 2U) {
             s_bat_set = 1U;
         }
+    #endif
+#else
+        /* DYQH 低电平默认固定档位（当前需求为 72V）。 */
+        s_bat_set = (uint8_t)C_DYQH_LOW_DEFAULT_SET;
+        if (s_bat_set > 2U) {
+            s_bat_set = 2U;
+        }
+#if C_AUTO_VOL_RANGE
+        /* 保持自动判档状态机锁定，避免后台判档覆盖固定策略。 */
+        s_auto_range_done = 1U;
+        s_auto_range_cnt = 30U;
+#endif
 #endif
     }
 
@@ -425,45 +444,53 @@ void bsp_adc_battery_update_100ms(void)
     }
     s_bat_voltage_10mv = (uint16_t)(vol_sum / 10U);
 
+    if (dyqh_force_60v) {
+        /* DYQH 为高时，电池系统档位固定为 60V。 */
+        s_bat_set = 1U;
 #if C_AUTO_VOL_RANGE
-    {
+        s_auto_range_done = 1U;
+        s_auto_range_cnt = 30U;
+#endif
+    } else {
+#if FEATURE_QS500_DYQH_LOW_USE_AUTO_RANGE
+#if C_AUTO_VOL_RANGE
         /* DYQH 从高切到低后，重新开启自动判档窗口。 */
-        if ((!dyqh_force_60v) && s_dyqh_force_last) {
+        if (s_dyqh_force_last) {
             s_auto_range_done = 0U;
             s_auto_range_cnt = 0U;
         }
-        s_dyqh_force_last = dyqh_force_60v;
-
-        if (dyqh_force_60v) {
-            /* DYQH 为高时，电池系统档位固定为 60V。 */
-            s_bat_set = 1U;
-            s_auto_range_done = 1U;
-            s_auto_range_cnt = 30U;
-        } else {
-            /* 自动电压档位只在上电初期判断一次，等滤波窗口稳定后再确定 48/60/72V 系统。 */
-            if (!s_auto_range_done) {
-                s_auto_range_cnt++;
-                if (s_auto_range_cnt >= 30U) {
-                    if (s_bat_voltage_10mv >= C_AUTO_VOL_72V_MIN) {
-                        s_bat_set = 2U;
-                    } else if (s_bat_voltage_10mv <= C_AUTO_VOL_48V_MAX) {
-                        s_bat_set = 0U;
-                    } else {
-                        s_bat_set = 1U;
-                    }
-                    s_auto_range_done = 1U;
+        /* 自动电压档位只在上电初期判断一次，等滤波窗口稳定后再确定 48/60/72V 系统。 */
+        if (!s_auto_range_done) {
+            s_auto_range_cnt++;
+            if (s_auto_range_cnt >= 30U) {
+                if (s_bat_voltage_10mv >= C_AUTO_VOL_72V_MIN) {
+                    s_bat_set = 2U;
+                } else if (s_bat_voltage_10mv <= C_AUTO_VOL_48V_MAX) {
+                    s_bat_set = 0U;
+                } else {
+                    s_bat_set = 1U;
                 }
+                s_auto_range_done = 1U;
             }
         }
-    }
 #else
-    if (dyqh_force_60v) {
-        s_bat_set = 1U;
-    } else {
-        /* 未启用自动识别时使用目标板默认电压档位，并限制到合法范围。 */
+        /* 自动判档预留开关打开但未启用自动识别宏时，回退到默认档位。 */
         s_bat_set = (uint8_t)C_BAT_DEFAULT_SET;
         if (s_bat_set > 2U) s_bat_set = 1U;
+#endif
+#else
+        /* DYQH 低电平默认固定档位（当前需求为 72V）。 */
+        s_bat_set = (uint8_t)C_DYQH_LOW_DEFAULT_SET;
+        if (s_bat_set > 2U) s_bat_set = 2U;
+#if C_AUTO_VOL_RANGE
+        /* 固定档位模式下保持自动判档状态机锁定。 */
+        s_auto_range_done = 1U;
+        s_auto_range_cnt = 30U;
+#endif
+#endif
     }
+#if C_AUTO_VOL_RANGE
+    s_dyqh_force_last = dyqh_force_60v;
 #endif
 
     /* 根据当前电压档位和滤波电压更新稳定电量等级。 */
