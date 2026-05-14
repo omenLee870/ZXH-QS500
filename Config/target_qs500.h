@@ -192,7 +192,7 @@
 #define C_BAT_ADC_CAL_DEN               (40600U)/* 电压校准分母：57.0V实测约显示56.5V，由40960微调 */
 #define C_AUTO_VOL_RANGE                (1U)    /* 1=自动识别48/60/72V */
 #define C_AUTO_VOL_48V_MAX              (5600U) /* 单位10mV */
-#define C_AUTO_VOL_72V_MIN              (6200U) /* 单位10mV */
+#define C_AUTO_VOL_72V_MIN              (6800U) /* 单位10mV */
 #define C_BAT_DEFAULT_SET               (1U)    /* 自动识别关闭时默认60V档 */
 #define C_BAT_LEVEL_DEBOUNCE_COUNT      (30U)   /* 电量格缓变计数 */
 

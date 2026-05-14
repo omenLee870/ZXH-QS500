@@ -52,6 +52,13 @@ uint32_t bsp_adc_get_filtered_voltage(void);
  * 电池分压换算、自动 48/60/72V 档位识别以及电量等级防抖。
  */
 void bsp_adc_battery_update_100ms(void);
+/**
+ * @brief QS500 电池电量快速收敛更新（用于上电自检阶段）。
+ *
+ * 该接口会立即采样并更新电池电压、电压档位和电量等级，
+ * 跳过常规 100ms 任务中的长窗口等待，确保自检阶段也能快速显示真实电量格。
+ */
+void bsp_adc_battery_force_update_fast(void);
 
 /**
  * @brief 获取当前电池电压。

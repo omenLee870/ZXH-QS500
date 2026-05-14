@@ -103,6 +103,11 @@ static uint8_t s_bat_state = 0U;                          /* 0..5 */
 static uint8_t s_bat_buf = 0U;
 /* 电量档位变更防抖计数，避免电压在阈值附近来回跳格。 */
 static uint8_t s_bat_debounce = 0U;
+#if C_AUTO_VOL_RANGE
+/* 自动电压档位识别状态：仅在上电初期未锁定前参与更新。 */
+static uint8_t s_auto_range_cnt = 0U;
+static uint8_t s_auto_range_done = 0U;
+#endif
 
 /**
  * @brief 同步读取指定 ADC 通道原始值。
@@ -179,29 +184,40 @@ static void BSP_ADC_GetBatteryThresholds(uint8_t bat_set, uint16_t *t0, uint16_t
 }
 
 /**
+ * @brief 按当前电池系统阈值计算电量档位。
+ * @param bat_set 电池系统档位：0=48V，1=60V，2=72V。
+ * @param bat_voltage_10mv 当前电池电压，单位 10mV。
+ * @retval uint8_t 电量档位 0..5。
+ */
+static uint8_t BSP_ADC_CalcBatteryLevelByVoltage(uint8_t bat_set, uint16_t bat_voltage_10mv)
+{
+    uint16_t t0, t1, t2, t3, t4;
+    BSP_ADC_GetBatteryThresholds(bat_set, &t0, &t1, &t2, &t3, &t4);
+
+    if (bat_voltage_10mv < t0) {
+        return 0U;
+    } else if (bat_voltage_10mv < t1) {
+        return 1U;
+    } else if (bat_voltage_10mv < t2) {
+        return 2U;
+    } else if (bat_voltage_10mv < t3) {
+        return 3U;
+    } else if (bat_voltage_10mv < t4) {
+        return 4U;
+    } else {
+        return 5U;
+    }
+}
+
+/**
  * @brief 根据滤波后的电池电压更新稳定电量档位。
  * @note 先按阈值得到候选档位 s_bat_buf，再通过防抖计数让 s_bat_state 每次只移动一档。
  *       这样电池电压在阈值附近波动时，UI 电量格不会频繁跳变。
  */
 static void BSP_ADC_BatteryLevelHandle(void)
 {
-    uint16_t t0, t1, t2, t3, t4;
-    BSP_ADC_GetBatteryThresholds(s_bat_set, &t0, &t1, &t2, &t3, &t4);
-
     /* 先按当前电池系统阈值计算候选档位：0 最低，5 最高。 */
-    if (s_bat_voltage_10mv < t0) {
-        s_bat_buf = 0U;
-    } else if (s_bat_voltage_10mv < t1) {
-        s_bat_buf = 1U;
-    } else if (s_bat_voltage_10mv < t2) {
-        s_bat_buf = 2U;
-    } else if (s_bat_voltage_10mv < t3) {
-        s_bat_buf = 3U;
-    } else if (s_bat_voltage_10mv < t4) {
-        s_bat_buf = 4U;
-    } else {
-        s_bat_buf = 5U;
-    }
+    s_bat_buf = BSP_ADC_CalcBatteryLevelByVoltage(s_bat_set, s_bat_voltage_10mv);
 
     /* 第一次计算直接建立稳定状态，避免上电后从 0 档慢慢爬升。 */
     if (!s_bat_level_inited) {
@@ -225,6 +241,62 @@ static void BSP_ADC_BatteryLevelHandle(void)
     } else {
         s_bat_debounce = 0U;
     }
+}
+
+/**
+ * @brief 立即采样并更新电池电压/档位/电量等级（自检快速路径）。
+ * @note 仅用于上电灯光自检阶段，目的是让电量格快速显示真实状态；
+ *       退出自检后仍由 100ms 周期任务继续平滑维护。
+ */
+void bsp_adc_battery_force_update_fast(void)
+{
+#if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_SOC_FROM_ADC
+    uint32_t adc_sum = 0U;
+    uint16_t adc_avg = 0U;
+    uint32_t vdd_mv = 0U;
+    uint16_t vol_raw_10mv = 0U;
+
+    /* 快速路径做 4 点平均，兼顾速度与抑制偶发噪声。 */
+    for (uint8_t i = 0U; i < 4U; i++) {
+        adc_sum += BSP_ADC_ReadChannelRaw(ADC_LIGHT_CH, false);
+    }
+    adc_avg = (uint16_t)(adc_sum >> 2);
+    vdd_mv = BSP_ADC_ReadVddMv();
+    vol_raw_10mv = (uint16_t)((vdd_mv * adc_avg * C_BAT_ADC_DIV) / C_BAT_ADC_CAL_DEN);
+
+    s_bat_voltage_10mv = vol_raw_10mv;
+
+    /* 回填历史窗口，避免后续 100ms 任务第一次运行时把刚得到的真实值冲掉。 */
+    for (uint8_t i = 0U; i < 16U; i++) {
+        s_bat_adc_hist[i] = adc_avg;
+    }
+    for (uint8_t i = 0U; i < 10U; i++) {
+        s_bat_vol_hist[i] = vol_raw_10mv;
+    }
+    s_bat_adc_inited = true;
+
+#if C_AUTO_VOL_RANGE
+    if (s_bat_voltage_10mv >= C_AUTO_VOL_72V_MIN) {
+        s_bat_set = 2U;
+    } else if (s_bat_voltage_10mv <= C_AUTO_VOL_48V_MAX) {
+        s_bat_set = 0U;
+    } else {
+        s_bat_set = 1U;
+    }
+    s_auto_range_done = 1U;
+    s_auto_range_cnt = 30U;
+#else
+    s_bat_set = (uint8_t)C_BAT_DEFAULT_SET;
+    if (s_bat_set > 2U) {
+        s_bat_set = 1U;
+    }
+#endif
+
+    s_bat_state = BSP_ADC_CalcBatteryLevelByVoltage(s_bat_set, s_bat_voltage_10mv);
+    s_bat_buf = s_bat_state;
+    s_bat_debounce = 0U;
+    s_bat_level_inited = true;
+#endif
 }
 #endif
 
@@ -319,11 +391,9 @@ void bsp_adc_battery_update_100ms(void)
 #if C_AUTO_VOL_RANGE
     {
         /* 自动电压档位只在上电初期判断一次，等滤波窗口稳定后再确定 48/60/72V 系统。 */
-        static uint8_t auto_range_cnt = 0U;
-        static uint8_t auto_range_done = 0U;
-        if (!auto_range_done) {
-            auto_range_cnt++;
-            if (auto_range_cnt >= 30U) {
+        if (!s_auto_range_done) {
+            s_auto_range_cnt++;
+            if (s_auto_range_cnt >= 30U) {
                 if (s_bat_voltage_10mv >= C_AUTO_VOL_72V_MIN) {
                     s_bat_set = 2U;
                 } else if (s_bat_voltage_10mv <= C_AUTO_VOL_48V_MAX) {
@@ -331,7 +401,7 @@ void bsp_adc_battery_update_100ms(void)
                 } else {
                     s_bat_set = 1U;
                 }
-                auto_range_done = 1U;
+                s_auto_range_done = 1U;
             }
         }
     }

@@ -945,6 +945,9 @@ void App_UI_Init(void) {
  * 物理刷新统一交给 Task_DisplayUpdate()，因此本任务可以低频运行。
  */
 void App_UI_Logic_Task(void) {
+#if defined(PROJECT_TARGET_QS500)
+    bool qs500_yxt_offline_fallback = false;
+#endif
     /* 1. 防御性懒初始化：调度器可能先于显式初始化调用 UI 任务，这里保证缓存和驱动已就绪。 */
     if (!s_ui_is_inited) {
         App_UI_Init();
@@ -1022,7 +1025,7 @@ void App_UI_Logic_Task(void) {
 #endif
 
     /* 2. 上电自检阶段：显示全亮，用于产测/起板时确认灯段、图标、扫描组是否都能点亮。
-     * 自检期间不显示真实速度和电量，避免业务数据影响硬件链路判断。
+     * 自检期间不显示真实电量格；待自检结束后再快速刷新真实电压并进入业务显示。
      */
     if (s_poweron_selftest_active) {
         if ((sys_tick_1ms - s_poweron_selftest_start_ms) < UI_POWERON_SELFTEST_DURATION_MS) {
@@ -1044,40 +1047,26 @@ void App_UI_Logic_Task(void) {
             return;
         }
         s_poweron_selftest_active = false;
+        /* 自检结束瞬间主动做一次快速采样，避免切到业务显示后电量格仍滞后。 */
+        bsp_adc_battery_force_update_fast();
 
         /* 自检结束后直接切入真实值显示，不自动播放开机动画。 */
         s_boot_display_active = false;
     }
 
-    /* 3. 错误显示优先级最高。只要存在仪表级错误，直接覆盖正常业务显示并退出本轮。
-     * 目前 E1 表示一线通离线；QS500 暂时只保留 KM/H 位，非 QS500 显示 E1 数码码。
+    /* 3. 错误显示处理：
+     * - 非 QS500：保持 E1 覆盖显示并直接退出；
+     * - QS500：E1(一线通离线)改为“离线默认值回退”继续走完整显示链路。
      */
     switch (g_dash_error_state) {
         case DASH_ERR_E1_YXT_OFFLINE:
 #if defined(PROJECT_TARGET_QS500)
-            {
-                /* ERROR 可视化提示：
-                 * - 保留 KM/H 基本位，避免整屏“死黑”；
-                 * - 仅在 NFC 功能开启时闪烁 NFC 图标提示刷卡动作。
-                 */
-                g_qs500_scan_u4[QS500_GROUP_DA] = 0U;
-                g_qs500_scan_u4[QS500_GROUP_DB] = 0U;
-                g_qs500_scan_u4[QS500_GROUP_DC] = QS500_DC_KMH;
-                g_qs500_scan_u2[QS500_GROUP_DA] = 0U;
-#if FEATURE_QS500_NFC_WS1850
-                {
-                    bool err_nfc_hint_on = ((sys_tick_1ms / 200U) % 2U == 0U);
-                    g_qs500_scan_u2[QS500_GROUP_DB] = err_nfc_hint_on ? QS500_DB_NFC_ICON : 0U;
-                }
-#else
-                g_qs500_scan_u2[QS500_GROUP_DB] = 0U;
-#endif
-                g_qs500_scan_u2[QS500_GROUP_DC] = 0U;
-                g_qs500_scan_u7[QS500_GROUP_DA] = 0U;
-                g_qs500_scan_u7[QS500_GROUP_DB] = 0U;
-                g_qs500_scan_u7[QS500_GROUP_DC] = 0U;
-                return;
-            }
+            /* QS500 离线显示策略：
+             * 不再提前退出为“只亮 KM/H”，改为走完整显示链路并使用离线默认值回退，
+             * 让速度/里程/电压(ADC)等基础信息保持可读。
+             */
+            qs500_yxt_offline_fallback = true;
+            break;
 #else
             g_display_buffer[0] = UI_ERR_E1_MASK;
             g_display_buffer[1] = UI_ERR_E1_MASK;
@@ -1166,6 +1155,15 @@ void App_UI_Logic_Task(void) {
 #if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_BATT_FROM_ADC
     display_soc = bsp_adc_get_qs500_soc_state();
 #endif
+#if defined(PROJECT_TARGET_QS500)
+    if (qs500_yxt_offline_fallback) {
+        target_speed = 0U;
+#if !FEATURE_QS500_BATT_FROM_ADC
+        /* 未使用 ADC 电量来源时，YXT 离线按欠压态回退显示。 */
+        display_soc = UI_SOC_LT10_BLINK;
+#endif
+    }
+#endif
 #if defined(PROJECT_TARGET_QS500) && (QS500_ODO_RESET_FORCE_SPEED_ZERO_TEST == 1U)
     target_speed = 0U;
 #endif
@@ -1238,6 +1236,32 @@ void App_UI_Logic_Task(void) {
     uint8_t current_soc = s_boot_display_active ? s_boot_soc_display : display_soc;
 
 #if defined(PROJECT_TARGET_QS500)
+    bool yxt_online = g_yxt_data.is_online;
+    bool yxt_tcs = g_yxt_data.is_tcs;
+    uint8_t yxt_gear = g_yxt_data.gear;
+    bool yxt_parking = g_yxt_data.is_parking;
+    bool yxt_reverse = g_yxt_data.is_reverse;
+    bool yxt_under_vol = g_yxt_data.is_under_vol;
+    bool yxt_motor_fault = g_yxt_data.is_motor_fault;
+    bool yxt_controller_fault = g_yxt_data.is_controller_fault;
+    bool yxt_brake_fault = g_yxt_data.is_brake;
+    bool yxt_throttle_fault = g_yxt_data.is_throttle_fault;
+    uint8_t yxt_soc_percent = g_yxt_data.soc_percent;
+
+    if (qs500_yxt_offline_fallback) {
+        yxt_online = false;
+        yxt_tcs = false;
+        yxt_gear = 0U;
+        yxt_parking = false;
+        yxt_reverse = false;
+        yxt_under_vol = false;
+        yxt_motor_fault = false;
+        yxt_controller_fault = false;
+        yxt_brake_fault = false;
+        yxt_throttle_fault = false;
+        yxt_soc_percent = 0U;
+    }
+
     /* QS500:
      * 按扫描组分别构建 U4/U2/U7 三片数据。这里先在局部变量中拼出
      * DA/DB/DC 三组位图，最后一次性写入全局扫描缓存，避免中间状态被高频扫描任务读到。
@@ -1300,7 +1324,7 @@ void App_UI_Logic_Task(void) {
                     mileage_digits3[1] = mileage_digits5[3];
                     mileage_digits3[2] = mileage_digits5[4];
 #if QS500_SOC_DIGIT_ENABLE
-                    QS500_FormatSocPercentTo3Digits(g_yxt_data.soc_percent, soc_digits3);
+                    QS500_FormatSocPercentTo3Digits(yxt_soc_percent, soc_digits3);
                     use_soc_digit_view = true;
                     show_soc_label = true;
 #else
@@ -1381,7 +1405,7 @@ void App_UI_Logic_Task(void) {
     uint16_t u7_da = 0U, u7_db = 0U, u7_dc = 0U;
 
     /* READY：一线通在线时常亮两颗 READY 灯，表示仪表已收到控制器有效数据。 */
-    if (g_yxt_data.is_online) {
+    if (yxt_online) {
         u4_da |= (QS500_DA_READY_1 | QS500_DA_READY_2);
     }
 
@@ -1434,13 +1458,13 @@ void App_UI_Logic_Task(void) {
     }
 
     /* TCS 图标：直接来自一线通协议状态位（DATA3.D2 语义改为 TCS）。 */
-    if (g_yxt_data.is_tcs) {
+    if (yxt_tcs) {
         u4_dc |= QS500_DC_TCS;
     }
 
     /* 挡位图标与挡位 8 数字：gear=1~9 时显示，超过 9 时限幅到 9。 */
     {
-        uint8_t gear = g_yxt_data.gear;
+        uint8_t gear = yxt_gear;
         if (gear > 9U) gear = 9U;
         if (gear >= 1U) {
             u4_da |= QS500_DA_GEAR_ICON;
@@ -1454,8 +1478,8 @@ void App_UI_Logic_Task(void) {
      * 3) 其它：DB=十位，DC=个位。
      */
     {
-        bool show_parking_char = g_yxt_data.is_parking;
-        bool show_reverse_char = g_yxt_data.is_reverse;
+        bool show_parking_char = yxt_parking;
+        bool show_reverse_char = yxt_reverse;
 #if QS500_NY8_FRAME_DEBUG_ENABLE
         show_parking_char = false;
         show_reverse_char = false;
@@ -1480,7 +1504,7 @@ void App_UI_Logic_Task(void) {
      * 3) 低于最低格时，欠压灯和第一格按同一节拍同步闪烁。
      */
     {
-        bool uv_icon_on = g_yxt_data.is_under_vol;
+        bool uv_icon_on = yxt_under_vol;
         bool low_blink_on = ((ui_blink_cnt % 20U) < 10U);
 
         if (!s_boot_display_active) {
@@ -1568,16 +1592,16 @@ void App_UI_Logic_Task(void) {
     }
 #endif
     u7_dc |= QS500_DC_LOGO_MASK;
-    if (g_yxt_data.is_motor_fault) {
+    if (yxt_motor_fault) {
         u7_dc |= QS500_DC_MOTOR_FAULT;
     }
-    if (g_yxt_data.is_controller_fault) {
+    if (yxt_controller_fault) {
         u7_dc |= QS500_DC_CTRL_FAULT;
     }
-    if (g_yxt_data.is_brake) {
+    if (yxt_brake_fault) {
         u7_dc |= QS500_DC_BRAKE_FAULT;
     }
-    if (g_yxt_data.is_throttle_fault) {
+    if (yxt_throttle_fault) {
         u7_dc |= QS500_DC_THROTTLE_FAULT;
     }
 
