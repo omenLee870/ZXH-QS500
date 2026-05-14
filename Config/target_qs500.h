@@ -269,6 +269,14 @@
 #define QS500_NY8_FRAME_DEBUG_VIEW      (0U)
 /* NY8 调试显示更新周期（ms）：值越大，跳动越慢，便于肉眼观察。 */
 #define QS500_NY8_FRAME_DEBUG_STEP_MS   (500U)
+/* ODO 清零手势参数：
+ * 条件：开机后保持速度=0，右转保持有效，累计大灯“灭->亮”沿达到目标次数后清零总/小计里程。
+ */
+#define QS500_ODO_RESET_HEADLIGHT_FLASH_TARGET (7U)
+/* ODO 清零提示动画：显示位上的“8”每个相位保持时长（ms），共闪烁三次。 */
+#define QS500_ODO_RESET_ANIM_PHASE_MS   (200U)
+/* 联调开关：1=屏蔽 YXT 速度，固定按 0km/h 处理；0=恢复真实 YXT 速度。 */
+#define QS500_ODO_RESET_FORCE_SPEED_ZERO_TEST (0U)
 /* 自动大灯阈值（单位 mV），当前 FEATURE_HEADLIGHT_CONTROL=0 时不会参与业务。 */
 #define HEADLIGHT_ON_THRESHOLD_MV       (1500U)
 #define HEADLIGHT_OFF_THRESHOLD_MV      (2100U)

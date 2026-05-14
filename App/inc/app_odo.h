@@ -44,6 +44,11 @@ void App_ODO_RequestSaveNow(void);
 void App_ODO_ClearTrip(void);
 
 /**
+ * @brief 清零总里程和小计里程并立即触发保存。
+ */
+void App_ODO_ClearAll(void);
+
+/**
  * @brief 获取总里程（0.1km）。
  */
 uint32_t App_ODO_GetTotal01km(void);

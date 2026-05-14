@@ -359,6 +359,16 @@ static const uint16_t QS500_GEAR_DIGIT_MASK[10] = {
 #ifndef QS500_NY8_FRAME_DEBUG_STEP_MS
 #define QS500_NY8_FRAME_DEBUG_STEP_MS 200U
 #endif
+#ifndef QS500_ODO_RESET_HEADLIGHT_FLASH_TARGET
+#define QS500_ODO_RESET_HEADLIGHT_FLASH_TARGET 7U
+#endif
+#ifndef QS500_ODO_RESET_ANIM_PHASE_MS
+#define QS500_ODO_RESET_ANIM_PHASE_MS 200U
+#endif
+#ifndef QS500_ODO_RESET_FORCE_SPEED_ZERO_TEST
+#define QS500_ODO_RESET_FORCE_SPEED_ZERO_TEST 0U
+#endif
+#define QS500_ODO_RESET_ANIM_TOGGLE_COUNT 6U
 #endif
 
 /* g_yxt_data.soc 映射后的显示状态：
@@ -470,6 +480,24 @@ static bool s_qs500_mileage_phase_started = false;
 
 /* QS500 里程显示阶段起始时间戳（ms），用于控制 ODO 预览 2 秒后切到 TRIP。 */
 static uint32_t s_qs500_mileage_phase_start_ms = 0U;
+
+/* QS500 ODO 清零手势是否允许触发：上电默认允许，速度>0 或触发一次后锁定。 */
+static bool s_qs500_odo_reset_armed = true;
+
+/* QS500 ODO 清零手势是否正在跟踪：只在“右转+速度0+灯测有效”窗口内跟踪大灯沿。 */
+static bool s_qs500_odo_reset_tracking = false;
+
+/* QS500 ODO 清零手势：已计数的大灯“灭->亮”沿次数。 */
+static uint8_t s_qs500_odo_reset_flash_count = 0U;
+
+/* QS500 ODO 清零手势：上一次大灯状态，用于沿检测。 */
+static bool s_qs500_odo_reset_last_headlight_on = false;
+
+/* QS500 ODO 清零后的“888”闪烁提示动画状态。 */
+static bool s_qs500_odo_reset_anim_active = false;
+static bool s_qs500_odo_reset_anim_visible = false;
+static uint8_t s_qs500_odo_reset_anim_toggle_count = 0U;
+static uint32_t s_qs500_odo_reset_anim_last_ms = 0U;
 #endif
 
 /* 系统 1ms Tick，由 BSP 定时器维护，供 UI 动画、闪烁和延时判断使用。 */
@@ -678,6 +706,105 @@ static void QS500_ApplyMileageDigitsToMapped3(const uint8_t digits5[5], uint16_t
 {
     QS500_ApplyMileage3DigitsToU7(digits5[2], digits5[3], digits5[4], u7_da, u7_db);
 }
+
+/**
+ * @brief 重置 ODO 清零手势跟踪状态。
+ * @param rearm true=重置后重新允许触发；false=仅清空过程状态，不改 armed。
+ */
+static void QS500_ResetOdoResetGesture(bool rearm)
+{
+    s_qs500_odo_reset_tracking = false;
+    s_qs500_odo_reset_flash_count = 0U;
+    s_qs500_odo_reset_last_headlight_on = false;
+    if (rearm) {
+        s_qs500_odo_reset_armed = true;
+    }
+}
+
+/**
+ * @brief 启动 ODO 清零提示动画（ODO 6 位显示“8”闪烁三次）。
+ */
+static void QS500_StartOdoResetAnimation(void)
+{
+    s_qs500_odo_reset_anim_active = true;
+    s_qs500_odo_reset_anim_visible = true;
+    s_qs500_odo_reset_anim_toggle_count = 0U;
+    s_qs500_odo_reset_anim_last_ms = sys_tick_1ms;
+}
+
+/**
+ * @brief 更新 ODO 清零提示动画节拍。
+ */
+static void QS500_UpdateOdoResetAnimation(void)
+{
+    uint32_t now_ms;
+
+    if (!s_qs500_odo_reset_anim_active) {
+        return;
+    }
+
+    now_ms = sys_tick_1ms;
+    if ((now_ms - s_qs500_odo_reset_anim_last_ms) < QS500_ODO_RESET_ANIM_PHASE_MS) {
+        return;
+    }
+
+    s_qs500_odo_reset_anim_last_ms = now_ms;
+    s_qs500_odo_reset_anim_visible = !s_qs500_odo_reset_anim_visible;
+    s_qs500_odo_reset_anim_toggle_count++;
+    if (s_qs500_odo_reset_anim_toggle_count >= QS500_ODO_RESET_ANIM_TOGGLE_COUNT) {
+        s_qs500_odo_reset_anim_active = false;
+        s_qs500_odo_reset_anim_visible = false;
+        s_qs500_mileage_phase_started = false;
+        s_qs500_mileage_phase_start_ms = now_ms;
+    }
+}
+
+/**
+ * @brief 处理“左转 + 大灯闪 7 次”的 ODO 清零手势。
+ * @param speed_kmh 当前速度（km/h），要求全程保持 0 才允许触发。
+ */
+static void QS500_HandleOdoResetGesture(uint8_t speed_kmh)
+{
+    bool lamp_valid = g_ny8_lamp_data.valid;
+    bool left_turn_on = g_ny8_lamp_data.left_turn;
+    bool headlight_on = g_ny8_lamp_data.headlight;
+    bool eligible = (lamp_valid && left_turn_on && (speed_kmh == 0U));
+
+    if (speed_kmh > 0U) {
+        s_qs500_odo_reset_armed = false;
+        QS500_ResetOdoResetGesture(false);
+        return;
+    }
+
+    if (!s_qs500_odo_reset_armed) {
+        return;
+    }
+
+    if (!eligible) {
+        QS500_ResetOdoResetGesture(false);
+        return;
+    }
+
+    if (!s_qs500_odo_reset_tracking) {
+        s_qs500_odo_reset_tracking = true;
+        s_qs500_odo_reset_last_headlight_on = headlight_on;
+        s_qs500_odo_reset_flash_count = 0U;
+        return;
+    }
+
+    if (headlight_on && !s_qs500_odo_reset_last_headlight_on) {
+        s_qs500_odo_reset_flash_count++;
+        if (s_qs500_odo_reset_flash_count >= QS500_ODO_RESET_HEADLIGHT_FLASH_TARGET) {
+            App_ODO_ClearAll();
+            s_qs500_odo_reset_armed = false;
+            QS500_ResetOdoResetGesture(false);
+            QS500_StartOdoResetAnimation();
+            return;
+        }
+    }
+
+    s_qs500_odo_reset_last_headlight_on = headlight_on;
+}
 #endif
 
 /**
@@ -698,6 +825,11 @@ void App_UI_EnterBootDisplay(void) {
     /* 每次进入开机动画时复位里程显示阶段，使动画结束后重新走 ODO 预览。 */
     s_qs500_mileage_phase_started = false;
     s_qs500_mileage_phase_start_ms = sys_tick_1ms;
+    QS500_ResetOdoResetGesture(true);
+    s_qs500_odo_reset_anim_active = false;
+    s_qs500_odo_reset_anim_visible = false;
+    s_qs500_odo_reset_anim_toggle_count = 0U;
+    s_qs500_odo_reset_anim_last_ms = sys_tick_1ms;
 #endif
 }
 
@@ -713,6 +845,11 @@ void App_UI_EnterSelfTest(void) {
     /* 自检重新开始时，同步清零里程阶段状态。 */
     s_qs500_mileage_phase_started = false;
     s_qs500_mileage_phase_start_ms = sys_tick_1ms;
+    QS500_ResetOdoResetGesture(true);
+    s_qs500_odo_reset_anim_active = false;
+    s_qs500_odo_reset_anim_visible = false;
+    s_qs500_odo_reset_anim_toggle_count = 0U;
+    s_qs500_odo_reset_anim_last_ms = sys_tick_1ms;
 #endif
 }
 
@@ -757,6 +894,11 @@ void App_UI_Init(void) {
     /* 上电初始化后，等待自检/动画结束再启动 ODO 预览计时。 */
     s_qs500_mileage_phase_started = false;
     s_qs500_mileage_phase_start_ms = sys_tick_1ms;
+    QS500_ResetOdoResetGesture(true);
+    s_qs500_odo_reset_anim_active = false;
+    s_qs500_odo_reset_anim_visible = false;
+    s_qs500_odo_reset_anim_toggle_count = 0U;
+    s_qs500_odo_reset_anim_last_ms = sys_tick_1ms;
 #endif
 #if defined(PROJECT_TARGET_QS500)
     /* QS500 起板阶段：自检先全亮，便于快速确认 U4/U2/U7 级联链路和 DA/DB/DC 扫描链路。 */
@@ -957,6 +1099,11 @@ void App_UI_Logic_Task(void) {
             /* 进入 OFF 后清除里程阶段，保证下一次上电会再次先显示 ODO 预览。 */
             s_qs500_mileage_phase_started = false;
             s_qs500_mileage_phase_start_ms = sys_tick_1ms;
+            QS500_ResetOdoResetGesture(true);
+            s_qs500_odo_reset_anim_active = false;
+            s_qs500_odo_reset_anim_visible = false;
+            s_qs500_odo_reset_anim_toggle_count = 0U;
+            s_qs500_odo_reset_anim_last_ms = sys_tick_1ms;
             /* OFF 模式下可选显示“刷卡未匹配”短提示：
              * - 由 AppWork 维护 500ms 提示窗口；
              * - 这里仅负责把窗口状态映射成 NFC 图标闪烁。
@@ -1016,6 +1163,13 @@ void App_UI_Logic_Task(void) {
 
 #if defined(PROJECT_TARGET_QS500) && FEATURE_QS500_BATT_FROM_ADC
     display_soc = bsp_adc_get_qs500_soc_state();
+#endif
+#if defined(PROJECT_TARGET_QS500) && (QS500_ODO_RESET_FORCE_SPEED_ZERO_TEST == 1U)
+    target_speed = 0U;
+#endif
+#if defined(PROJECT_TARGET_QS500)
+    QS500_HandleOdoResetGesture(target_speed);
+    QS500_UpdateOdoResetAnimation();
 #endif
 
     /* 限幅：显示硬件只支持两位速度和 0~6 的 SOC 显示状态。 */
@@ -1155,6 +1309,30 @@ void App_UI_Logic_Task(void) {
         } else {
             s_qs500_mileage_phase_started = false;
             s_qs500_mileage_phase_start_ms = sys_tick_1ms;
+        }
+    }
+
+    if (s_qs500_odo_reset_anim_active) {
+        use_mileage_view = true;
+        show_km_icon = true;
+        show_soc_label = false;
+        show_odo_icon = true;
+        if (s_qs500_odo_reset_anim_visible) {
+            use_soc_digit_view = true;
+            soc_digits3[0] = 8U;
+            soc_digits3[1] = 8U;
+            soc_digits3[2] = 8U;
+            mileage_digits3[0] = 8U;
+            mileage_digits3[1] = 8U;
+            mileage_digits3[2] = 8U;
+        } else {
+            use_soc_digit_view = false;
+            soc_digits3[0] = QS500_DIGIT_BLANK;
+            soc_digits3[1] = QS500_DIGIT_BLANK;
+            soc_digits3[2] = QS500_DIGIT_BLANK;
+            mileage_digits3[0] = QS500_DIGIT_BLANK;
+            mileage_digits3[1] = QS500_DIGIT_BLANK;
+            mileage_digits3[2] = QS500_DIGIT_BLANK;
         }
     }
 #endif

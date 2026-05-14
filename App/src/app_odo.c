@@ -35,6 +35,10 @@ extern volatile uint32_t sys_tick_1ms;
 /* 里程变化保存步进：每增加 N*0.1km 置位“需要保存”标志（不在 RUN 立即写 Flash）。 */
 #define APP_ODO_SAVE_STEP_01KM           (1U)
 #endif
+#ifndef QS500_ODO_RESET_FORCE_SPEED_ZERO_TEST
+/* 清零功能联调开关：1=忽略 YXT 速度并固定按 0km/h 处理；0=使用真实 YXT 速度。 */
+#define QS500_ODO_RESET_FORCE_SPEED_ZERO_TEST (0U)
+#endif
 
 /* 每 0.1km 对应的毫米数。 */
 #define APP_ODO_MM_PER_01KM              (100000UL)
@@ -254,6 +258,7 @@ void App_ODO_Task(void)
     uint32_t now_ms = sys_tick_1ms;
     uint32_t dt_ms = now_ms - s_odo_last_calc_ms;
     bool is_run_mode;
+    uint8_t speed_kmh = g_yxt_data.speed;
 
     if (dt_ms == 0U) {
         return;
@@ -263,7 +268,10 @@ void App_ODO_Task(void)
 
     /* 只在 RUN 模式下累计行驶里程。 */
     if (is_run_mode) {
-        App_ODO_IntegrateSpeed(g_yxt_data.speed, dt_ms);
+#if defined(PROJECT_TARGET_QS500) && (QS500_ODO_RESET_FORCE_SPEED_ZERO_TEST == 1U)
+        speed_kmh = 0U;
+#endif
+        App_ODO_IntegrateSpeed(speed_kmh, dt_ms);
 
         /* 步进保存触发：总里程每增长 N*0.1km 即置位保存请求。 */
         if ((g_app_odo_status.total_01km - s_odo_last_saved_01km) >= APP_ODO_SAVE_STEP_01KM) {
@@ -292,6 +300,18 @@ void App_ODO_ClearTrip(void)
     }
 }
 
+void App_ODO_ClearAll(void)
+{
+    g_app_odo_status.total_01km = 0U;
+    g_app_odo_status.trip_01km = 0U;
+    g_app_odo_status.total_mm_res = 0U;
+    g_app_odo_status.trip_mm_res = 0U;
+    s_odo_mm_num_acc = 0ULL;
+    s_odo_last_saved_01km = 0U;
+    s_odo_save_pending = true;
+    (void)App_ODO_SaveToFlash();
+}
+
 uint32_t App_ODO_GetTotal01km(void)
 {
     return g_app_odo_status.total_01km;
@@ -310,6 +330,7 @@ void App_ODO_Init(void) {}
 void App_ODO_Task(void) {}
 void App_ODO_RequestSaveNow(void) {}
 void App_ODO_ClearTrip(void) {}
+void App_ODO_ClearAll(void) {}
 uint32_t App_ODO_GetTotal01km(void) { return 0U; }
 uint32_t App_ODO_GetTrip01km(void) { return 0U; }
 
