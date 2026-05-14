@@ -165,9 +165,15 @@ static bool App_ODO_LoadFromFlash(void)
     }
 
     g_app_odo_status.total_01km = store.total_01km;
-    g_app_odo_status.trip_01km = store.trip_01km;
     g_app_odo_status.total_mm_res = store.total_mm_res;
+#if defined(PROJECT_TARGET_QS500)
+    /* QS500 需求：小计里程按“每次上下电清零”处理，不从 Flash 恢复。 */
+    g_app_odo_status.trip_01km = 0U;
+    g_app_odo_status.trip_mm_res = 0U;
+#else
+    g_app_odo_status.trip_01km = store.trip_01km;
     g_app_odo_status.trip_mm_res = store.trip_mm_res;
+#endif
     App_ODO_NormalizeResidue();
     g_app_odo_status.loaded_from_flash = true;
     return true;
@@ -257,35 +263,18 @@ void App_ODO_Task(void)
 {
     uint32_t now_ms = sys_tick_1ms;
     uint32_t dt_ms = now_ms - s_odo_last_calc_ms;
-    bool is_run_mode;
-    bool allow_integrate;
     uint8_t speed_kmh = g_yxt_data.speed;
 
     if (dt_ms == 0U) {
         return;
     }
     s_odo_last_calc_ms = now_ms;
-    is_run_mode = App_Work_IsMode(APP_WORK_MODE_WORK);
-    allow_integrate = is_run_mode;
-
-    /* QS500 兜底累计条件：
-     * 近期功能迭代后，存在“速度显示在跑，但 Work/在线状态有抖动”的场景。
-     * 为避免小计里程被门控卡死，在非 WORK 态下只要速度>0就允许累计。
-     */
-#if defined(PROJECT_TARGET_QS500)
-    if ((!allow_integrate) && (speed_kmh > 0U)) {
-        allow_integrate = true;
-    }
-#endif
-
-    /* 累计里程：
-     * 1) 优先按 WORK 模式累计；
-     * 2) QS500 在“速度>0”的兜底条件下也允许累计，避免模式抖动导致漏计。
-     */
-    if (allow_integrate) {
 #if defined(PROJECT_TARGET_QS500) && (QS500_ODO_RESET_FORCE_SPEED_ZERO_TEST == 1U)
-        speed_kmh = 0U;
+    speed_kmh = 0U;
 #endif
+
+    /* 累计规则（按当前需求）：只要 YXT 速度>0 就累计；速度为 0 不累计。 */
+    if (speed_kmh > 0U) {
         App_ODO_IntegrateSpeed(speed_kmh, dt_ms);
 
         /* 步进保存触发：总里程每增长 N*0.1km 即置位保存请求。 */
@@ -293,7 +282,7 @@ void App_ODO_Task(void)
             s_odo_save_pending = true;
         }
     } else if (s_odo_save_pending) {
-        /* 非 RUN 态消费保存请求：把 RUN 阶段累积的待保存里程在空闲时落盘。 */
+        /* 速度为 0 时消费保存请求，把已累计里程在空闲时落盘。 */
         (void)App_ODO_SaveToFlash();
     }
 }

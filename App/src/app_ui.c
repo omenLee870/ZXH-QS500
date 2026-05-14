@@ -489,6 +489,9 @@ static bool s_qs500_mileage_phase_started = false;
 /* QS500 里程显示阶段起始时间戳（ms），用于控制 ODO 预览 2 秒后切到 TRIP。 */
 static uint32_t s_qs500_mileage_phase_start_ms = 0U;
 
+/* QS500 清零动画结束后，一次性跳过“电压档位预览”阶段。 */
+static bool s_qs500_skip_voltage_preview_once = false;
+
 /* QS500 ODO 清零手势是否允许触发：上电默认允许，速度>0 或触发一次后锁定。 */
 static bool s_qs500_odo_reset_armed = true;
 
@@ -716,6 +719,7 @@ static void QS500_UpdateOdoResetAnimation(void)
         s_qs500_odo_reset_anim_visible = false;
         s_qs500_mileage_phase_started = false;
         s_qs500_mileage_phase_start_ms = now_ms;
+        s_qs500_skip_voltage_preview_once = true;
     }
 }
 
@@ -785,6 +789,7 @@ void App_UI_EnterBootDisplay(void) {
     /* 每次进入开机动画时复位里程显示阶段，使动画结束后重新走 ODO 预览。 */
     s_qs500_mileage_phase_started = false;
     s_qs500_mileage_phase_start_ms = sys_tick_1ms;
+    s_qs500_skip_voltage_preview_once = false;
     QS500_ResetOdoResetGesture(true);
     s_qs500_odo_reset_anim_active = false;
     s_qs500_odo_reset_anim_visible = false;
@@ -805,6 +810,7 @@ void App_UI_EnterSelfTest(void) {
     /* 自检重新开始时，同步清零里程阶段状态。 */
     s_qs500_mileage_phase_started = false;
     s_qs500_mileage_phase_start_ms = sys_tick_1ms;
+    s_qs500_skip_voltage_preview_once = false;
     QS500_ResetOdoResetGesture(true);
     s_qs500_odo_reset_anim_active = false;
     s_qs500_odo_reset_anim_visible = false;
@@ -854,6 +860,7 @@ void App_UI_Init(void) {
     /* 上电初始化后，等待自检/动画结束再启动 ODO 预览计时。 */
     s_qs500_mileage_phase_started = false;
     s_qs500_mileage_phase_start_ms = sys_tick_1ms;
+    s_qs500_skip_voltage_preview_once = false;
     QS500_ResetOdoResetGesture(true);
     s_qs500_odo_reset_anim_active = false;
     s_qs500_odo_reset_anim_visible = false;
@@ -1048,6 +1055,7 @@ void App_UI_Logic_Task(void) {
             /* 进入 OFF 后清除里程阶段，保证下一次上电会再次先显示 ODO 预览。 */
             s_qs500_mileage_phase_started = false;
             s_qs500_mileage_phase_start_ms = sys_tick_1ms;
+            s_qs500_skip_voltage_preview_once = false;
             QS500_ResetOdoResetGesture(true);
             s_qs500_odo_reset_anim_active = false;
             s_qs500_odo_reset_anim_visible = false;
@@ -1080,6 +1088,7 @@ void App_UI_Logic_Task(void) {
             /* 学卡模式不显示里程，离开该模式后重新走 ODO 预览。 */
             s_qs500_mileage_phase_started = false;
             s_qs500_mileage_phase_start_ms = sys_tick_1ms;
+            s_qs500_skip_voltage_preview_once = false;
             uint16_t u4_da = (uint16_t)(QS500_DA_READY_1 | QS500_DA_READY_2);
             uint16_t u2_da = QS500_DA_SOC_LABEL;
             uint16_t u2_db = 0U;
@@ -1265,6 +1274,14 @@ void App_UI_Logic_Task(void) {
             if (!s_qs500_mileage_phase_started) {
                 s_qs500_mileage_phase_started = true;
                 s_qs500_mileage_phase_start_ms = sys_tick_1ms;
+                if (s_qs500_skip_voltage_preview_once) {
+                    if (s_qs500_mileage_phase_start_ms >= QS500_VOLTAGE_SET_PREVIEW_MS) {
+                        s_qs500_mileage_phase_start_ms -= QS500_VOLTAGE_SET_PREVIEW_MS;
+                    } else {
+                        s_qs500_mileage_phase_start_ms = 0U;
+                    }
+                    s_qs500_skip_voltage_preview_once = false;
+                }
             }
 
             use_mileage_view = true;

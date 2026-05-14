@@ -139,6 +139,35 @@ static uint8_t s_yxt_recover_valid_cnt = 0;
 extern volatile uint32_t sys_tick_1ms;
 
 /**
+ * @brief 一线通离线时，将输出状态逆向初始化为默认值。
+ *
+ * 目的：
+ * 1) 避免离线后沿用上一帧速度导致“显示为0但里程继续累计”；
+ * 2) 避免离线后故障/档位/灯状态残留在 UI；
+ * 3) 复位速度/SOC 相关滤波状态，恢复后首帧可快速建立新状态。
+ */
+static void YXT_Reset_Output_On_Offline(void) {
+    g_yxt_data.speed = 0U;
+    g_yxt_data.gear = 0U;
+    g_yxt_data.soc_percent = 0U;
+    g_yxt_data.soc = SOC_STATE_LT10_BLINK;
+    g_yxt_data.current_ma = 0U;
+    g_yxt_data.is_parking = false;
+    g_yxt_data.is_reverse = false;
+    g_yxt_data.is_under_vol = false;
+    g_yxt_data.is_brake = false;
+    g_yxt_data.is_tcs = false;
+    g_yxt_data.is_motor_fault = false;
+    g_yxt_data.is_controller_fault = false;
+    g_yxt_data.is_throttle_fault = false;
+    g_yxt_data.is_online = false;
+
+    s_yxt_core.speed_filtered_x100 = 0U;
+    s_yxt_core.speed_zero_cnt = 0U;
+    s_yxt_core.soc_inited = false;
+}
+
+/**
  * @brief 更新一线通通信在线/超时状态。
  *
  * 该函数每次解码任务运行时都会调用，即使当前还没有收到完整帧，也会检查超时。
@@ -155,7 +184,7 @@ static void YXT_Update_Comm_State(uint32_t now_ms) {
 
     /* 超过设定时间没有有效帧，认为控制器通信丢失，UI 将显示 E1。 */
     if ((now_ms - s_yxt_last_valid_ms) > YXT_COMM_TIMEOUT_MS) {
-        g_yxt_data.is_online = false;
+        YXT_Reset_Output_On_Offline();
         g_dash_error_state = DASH_ERR_E1_YXT_OFFLINE;
         s_yxt_recover_valid_cnt = 0;
     }
