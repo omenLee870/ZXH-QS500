@@ -24,9 +24,10 @@ typedef struct {
     uint8_t  soc;                /* SOC 显示状态，不是原始百分比，具体含义见 yxt_proto.c。 */
     uint16_t current_ma;         /* 电流字段，当前预留给后续协议扩展。 */
     bool     is_parking;         /* P 档状态。 */
+    bool     is_reverse;         /* R 档状态。 */
     bool     is_under_vol;       /* 欠压状态。 */
     bool     is_brake;           /* 刹车状态。 */
-    bool     is_cruise;          /* 巡航状态。 */
+    bool     is_tcs;             /* TCS 状态（由协议状态位映射）。 */
     bool     is_motor_fault;     /* 电机故障状态。 */
     bool     is_controller_fault; /* 控制器故障状态。 */
     bool     is_throttle_fault;  /* 转把故障状态。 */

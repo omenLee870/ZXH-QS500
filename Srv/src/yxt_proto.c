@@ -228,12 +228,13 @@ static void YXT_Apply_Speed_Limit_By_Gear(void) {
 /**
  * @brief 解析多个协议版本共用的状态位。
  *
- * 当前三个协议版本对 P 档、欠压、巡航、故障、刹车等状态位使用同一组 DATA 字节。
+ * 当前三个协议版本对 P 档、欠压、TCS、故障、刹车等状态位使用同一组 DATA 字节。
  */
 static void YXT_Parse_Common_Status(void) {
     g_yxt_data.is_parking = (s_yxt_core.buf[2] >> 1) & 0x01;
+    g_yxt_data.is_reverse = false;
     g_yxt_data.is_under_vol = (s_yxt_core.buf[3] >> 3) & 0x01;
-    g_yxt_data.is_cruise = (s_yxt_core.buf[3] >> 2) & 0x01;
+    g_yxt_data.is_tcs = (s_yxt_core.buf[3] >> 2) & 0x01;
     g_yxt_data.is_motor_fault = ((s_yxt_core.buf[3] & 0x40U) != 0U) || ((s_yxt_core.buf[3] & 0x01U) != 0U);
     g_yxt_data.is_controller_fault = (s_yxt_core.buf[3] >> 4) & 0x01;
     g_yxt_data.is_throttle_fault = (s_yxt_core.buf[3] >> 5) & 0x01;
@@ -467,6 +468,7 @@ void YXT_Decode_Task(void) {
         } else {
             g_yxt_data.gear = speed_mode;
         }
+
     }
 
     YXT_Apply_Speed_Limit_By_Gear();
@@ -483,6 +485,8 @@ void YXT_Decode_Task(void) {
 
     /* 6. 状态位解析并刷新通信在线状态。 */
     YXT_Parse_Common_Status();
+    /* 雅迪1.0: DATA5.D2 表示 R 档状态。该赋值放在共用状态解析之后，避免被覆盖。 */
+    g_yxt_data.is_reverse = ((s_yxt_core.buf[5] >> 2) & 0x01U) != 0U;
     YXT_On_Valid_Frame(now_ms);
 }
 #elif (YXT_PROTOCOL_SELECT == YXT_PROTOCOL_SHARE_V11)

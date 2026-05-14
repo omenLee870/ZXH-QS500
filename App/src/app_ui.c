@@ -91,6 +91,8 @@
 #define QS500_SPD_SEG_G         (QS500_U4_OUT(12) | QS500_U4_OUT(13))
 /* 速度个位显示字母 P：a、b、e、f、g 段点亮。 */
 #define QS500_SPD_CHAR_P        (QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_E | QS500_SPD_SEG_F | QS500_SPD_SEG_G)
+/* 速度个位显示字母 R（七段近似）：a、b、c、e、f、g 段点亮。 */
+#define QS500_SPD_CHAR_R        (QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_C | QS500_SPD_SEG_E | QS500_SPD_SEG_F | QS500_SPD_SEG_G)
 
 #define QS500_DB_RESERVED_2     QS500_U4_OUT(14)  /* 预留2 */
 #define QS500_DB_RESERVED_3     QS500_U4_OUT(15)  /* 预留3 */
@@ -1431,9 +1433,9 @@ void App_UI_Logic_Task(void) {
         u4_da |= QS500_DA_HEADLIGHT;
     }
 
-    /* 巡航图标：直接来自一线通协议状态位。 */
-    if (g_yxt_data.is_cruise) {
-        u4_da |= QS500_DA_CRUISE;
+    /* TCS 图标：直接来自一线通协议状态位（DATA3.D2 语义改为 TCS）。 */
+    if (g_yxt_data.is_tcs) {
+        u4_dc |= QS500_DC_TCS;
     }
 
     /* 挡位图标与挡位 8 数字：gear=1~9 时显示，超过 9 时限幅到 9。 */
@@ -1447,16 +1449,21 @@ void App_UI_Logic_Task(void) {
     }
 
     /* 速度区显示规则：
-     * 1) 非 P 档：DB=十位，DC=个位；
-     * 2) P 档：十位熄灭，仅在个位显示字母 P。
+     * 1) P 档：十位熄灭，仅在个位显示字母 P；
+     * 2) R 档：十位熄灭，仅在个位显示字母 R（近似段码）；
+     * 3) 其它：DB=十位，DC=个位。
      */
     {
         bool show_parking_char = g_yxt_data.is_parking;
+        bool show_reverse_char = g_yxt_data.is_reverse;
 #if QS500_NY8_FRAME_DEBUG_ENABLE
         show_parking_char = false;
+        show_reverse_char = false;
 #endif
         if (show_parking_char) {
             u4_dc |= QS500_SPD_CHAR_P;
+        } else if (show_reverse_char) {
+            u4_dc |= QS500_SPD_CHAR_R;
         } else {
             u4_db |= QS500_SPD_DIGIT_MASK[speed_tens];
             u4_dc |= QS500_SPD_DIGIT_MASK[speed_ones];
