@@ -288,6 +288,8 @@
 #define QS500_ODO_RESET_ANIM_PHASE_MS   (200U)
 /* 联调开关：1=屏蔽 YXT 速度，固定按 0km/h 处理；0=恢复真实 YXT 速度。 */
 #define QS500_ODO_RESET_FORCE_SPEED_ZERO_TEST (0U)
+/* YXT 欠压位连续确认次数：连续收到该次数后，电量格按欠压优先级显示。 */
+#define QS500_YXT_UV_CONFIRM_FRAMES     (3U)
 /* 自动大灯阈值（单位 mV），当前 FEATURE_HEADLIGHT_CONTROL=0 时不会参与业务。 */
 #define HEADLIGHT_ON_THRESHOLD_MV       (1500U)
 #define HEADLIGHT_OFF_THRESHOLD_MV      (2100U)

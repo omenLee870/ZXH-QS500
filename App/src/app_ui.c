@@ -372,6 +372,10 @@ static const uint16_t QS500_GEAR_DIGIT_MASK[10] = {
 #ifndef QS500_ODO_RESET_FORCE_SPEED_ZERO_TEST
 #define QS500_ODO_RESET_FORCE_SPEED_ZERO_TEST 0U
 #endif
+#ifndef QS500_YXT_UV_CONFIRM_FRAMES
+/* YXT 欠压位连续确认次数：连续收到 N 次欠压位后，电量格进入欠压显示。 */
+#define QS500_YXT_UV_CONFIRM_FRAMES 3U
+#endif
 #define QS500_ODO_RESET_ANIM_TOGGLE_COUNT 6U
 #endif
 
@@ -502,6 +506,10 @@ static bool s_qs500_odo_reset_anim_active = false;
 static bool s_qs500_odo_reset_anim_visible = false;
 static uint8_t s_qs500_odo_reset_anim_toggle_count = 0U;
 static uint32_t s_qs500_odo_reset_anim_last_ms = 0U;
+
+/* YXT 欠压位连续确认计数：用于“连续3帧欠压后再触发电量格欠压显示”。 */
+static uint8_t s_qs500_yxt_uv_on_count = 0U;
+static bool s_qs500_yxt_uv_confirmed = false;
 #endif
 
 /* 系统 1ms Tick，由 BSP 定时器维护，供 UI 动画、闪烁和延时判断使用。 */
@@ -1186,7 +1194,6 @@ void App_UI_Logic_Task(void) {
     uint8_t current_soc = s_boot_display_active ? s_boot_soc_display : display_soc;
 
 #if defined(PROJECT_TARGET_QS500)
-    bool yxt_online = g_yxt_data.is_online;
     bool yxt_tcs = g_yxt_data.is_tcs;
     uint8_t yxt_gear = g_yxt_data.gear;
     bool yxt_parking = g_yxt_data.is_parking;
@@ -1199,7 +1206,6 @@ void App_UI_Logic_Task(void) {
     uint8_t yxt_soc_percent = g_yxt_data.soc_percent;
 
     if (qs500_yxt_offline_fallback) {
-        yxt_online = false;
         yxt_tcs = false;
         yxt_gear = 0U;
         yxt_parking = false;
@@ -1210,6 +1216,25 @@ void App_UI_Logic_Task(void) {
         yxt_brake_fault = false;
         yxt_throttle_fault = false;
         yxt_soc_percent = 0U;
+    }
+
+    /* 欠压显示最高优先级：
+     * 连续收到 YXT 欠压位 N 次后，强制电量格进入欠压显示态；
+     * 只要欠压位中断（变 0），立即清除确认态并恢复普通电量显示。
+     */
+    if (yxt_under_vol) {
+        if (s_qs500_yxt_uv_on_count < QS500_YXT_UV_CONFIRM_FRAMES) {
+            s_qs500_yxt_uv_on_count++;
+        }
+        if (s_qs500_yxt_uv_on_count >= QS500_YXT_UV_CONFIRM_FRAMES) {
+            s_qs500_yxt_uv_confirmed = true;
+        }
+    } else {
+        s_qs500_yxt_uv_on_count = 0U;
+        s_qs500_yxt_uv_confirmed = false;
+    }
+    if (s_qs500_yxt_uv_confirmed) {
+        current_soc = UI_SOC_LT10_BLINK;
     }
 
     /* QS500:
@@ -1357,23 +1382,17 @@ void App_UI_Logic_Task(void) {
     uint16_t u2_da = 0U, u2_db = 0U, u2_dc = 0U;
     uint16_t u7_da = 0U, u7_db = 0U, u7_dc = 0U;
 
-    /* READY 显示条件：
-     * 1) 一线通在线；
-     * 2) 当前速度为 0；
-     * 3) 仪表错误态为 NONE，且无控制器/电机/刹车/转把故障；
-     * 4) 非 P 档、非 R 档；
-     * 5) 无欠压。
+    /* READY 显示条件（放宽）：
+     * 1) 当前速度为 0；
+     * 2) 未命中 YXT 故障位（电机/控制器/刹车/转把）；
+     * 3) YXT 欠压位为 0。
      */
     {
-        bool ready_on = yxt_online &&
-                        (speed == 0U) &&
-                        (g_dash_error_state == DASH_ERR_NONE) &&
+        bool ready_on = (speed == 0U) &&
                         (!yxt_motor_fault) &&
                         (!yxt_controller_fault) &&
                         (!yxt_brake_fault) &&
                         (!yxt_throttle_fault) &&
-                        (!yxt_parking) &&
-                        (!yxt_reverse) &&
                         (!yxt_under_vol);
         if (ready_on) {
             u4_da |= (QS500_DA_READY_1 | QS500_DA_READY_2);
