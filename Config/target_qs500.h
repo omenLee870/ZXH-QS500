@@ -191,29 +191,29 @@
 #define C_BAT_ADC_DIV                   (23U)   /* 分压比=(Rtop+Rbottom)/Rbottom */
 #define C_BAT_ADC_CAL_DEN               (40600U)/* 电压校准分母：57.0V实测约显示56.5V，由40960微调 */
 #define C_AUTO_VOL_RANGE                (1U)    /* 1=自动识别48/60/72V */
-#define C_AUTO_VOL_48V_MAX              (5600U) /* 单位10mV */
-#define C_AUTO_VOL_72V_MIN              (6800U) /* 单位10mV */
+#define C_AUTO_VOL_48V_MAX              (5000U) /* 单位10mV */
+#define C_AUTO_VOL_72V_MIN              (6200U) /* 单位10mV */
 #define C_BAT_DEFAULT_SET               (1U)    /* 自动识别关闭时默认60V档 */
 #define C_BAT_LEVEL_DEBOUNCE_COUNT      (30U)   /* 电量格缓变计数 */
 
 /* 48V 电池阈值（单位 10mV），低到高对应 0~4 格分界。 */
-#define C_BAT_48V_0                     (4600U)
-#define C_BAT_48V_1                     (4650U)
-#define C_BAT_48V_2                     (4800U)
-#define C_BAT_48V_3                     (5000U)
-#define C_BAT_48V_4                     (5200U)
+#define C_BAT_48V_0                     (4200U)
+#define C_BAT_48V_1                     (4350U)
+#define C_BAT_48V_2                     (4500U)
+#define C_BAT_48V_3                     (4650U)
+#define C_BAT_48V_4                     (4800U)
 /* 60V 电池阈值（单位 10mV），低到高对应 0~4 格分界。 */
-#define C_BAT_60V_0                     (5800U)
-#define C_BAT_60V_1                     (5850U)
-#define C_BAT_60V_2                     (6100U)
-#define C_BAT_60V_3                     (6350U)
-#define C_BAT_60V_4                     (6600U)
+#define C_BAT_60V_0                     (5250U)
+#define C_BAT_60V_1                     (5400U)
+#define C_BAT_60V_2                     (5600U)
+#define C_BAT_60V_3                     (5850U)
+#define C_BAT_60V_4                     (6000U)
 /* 72V 电池阈值（单位 10mV），低到高对应 0~4 格分界。 */
-#define C_BAT_72V_0                     (7000U)
-#define C_BAT_72V_1                     (7050U)
-#define C_BAT_72V_2                     (7340U)
-#define C_BAT_72V_3                     (7670U)
-#define C_BAT_72V_4                     (8000U)
+#define C_BAT_72V_0                     (6350U)
+#define C_BAT_72V_1                     (6600U)
+#define C_BAT_72V_2                     (6800U)
+#define C_BAT_72V_3                     (7000U)
+#define C_BAT_72V_4                     (7200U)
 
 /* --- 业务/APP配置 --- */
 /* UI 上电/显示策略：控制自检时长、开机动画步进、SOC 快速段和保持时间。 */
