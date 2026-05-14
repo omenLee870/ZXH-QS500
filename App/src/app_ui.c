@@ -720,15 +720,15 @@ static void QS500_UpdateOdoResetAnimation(void)
 }
 
 /**
- * @brief 处理“左转 + 大灯闪 7 次”的 ODO 清零手势。
+ * @brief 处理“右转 + 大灯闪 7 次”的 ODO 清零手势。
  * @param speed_kmh 当前速度（km/h），要求全程保持 0 才允许触发。
  */
 static void QS500_HandleOdoResetGesture(uint8_t speed_kmh)
 {
     bool lamp_valid = g_ny8_lamp_data.valid;
-    bool left_turn_on = g_ny8_lamp_data.left_turn;
+    bool right_turn_on = g_ny8_lamp_data.right_turn;
     bool headlight_on = g_ny8_lamp_data.headlight;
-    bool eligible = (lamp_valid && left_turn_on && (speed_kmh == 0U));
+    bool eligible = (lamp_valid && right_turn_on && (speed_kmh == 0U));
 
     if (speed_kmh > 0U) {
         s_qs500_odo_reset_armed = false;
