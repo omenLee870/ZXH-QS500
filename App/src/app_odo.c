@@ -269,19 +269,18 @@ void App_ODO_Task(void)
     allow_integrate = is_run_mode;
 
     /* QS500 兜底累计条件：
-     * 近期功能迭代后，存在“UI 速度仍在刷新，但 Work 模式未稳定到 WORK”的实车场景。
-     * 为避免出现“速度在跑但里程不变”，在非 WORK 态下增加一层保护：
-     * 仅当 YXT 在线且速度>0 时，也允许执行积分。
+     * 近期功能迭代后，存在“速度显示在跑，但 Work/在线状态有抖动”的场景。
+     * 为避免小计里程被门控卡死，在非 WORK 态下只要速度>0就允许累计。
      */
 #if defined(PROJECT_TARGET_QS500)
-    if ((!allow_integrate) && g_yxt_data.is_online && (speed_kmh > 0U)) {
+    if ((!allow_integrate) && (speed_kmh > 0U)) {
         allow_integrate = true;
     }
 #endif
 
     /* 累计里程：
      * 1) 优先按 WORK 模式累计；
-     * 2) QS500 在“YXT在线且速度>0”的兜底条件下也允许累计，避免模式抖动导致漏计。
+     * 2) QS500 在“速度>0”的兜底条件下也允许累计，避免模式抖动导致漏计。
      */
     if (allow_integrate) {
 #if defined(PROJECT_TARGET_QS500) && (QS500_ODO_RESET_FORCE_SPEED_ZERO_TEST == 1U)

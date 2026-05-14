@@ -1261,7 +1261,7 @@ void App_UI_Logic_Task(void) {
     uint8_t soc_digits3[3] = {QS500_DIGIT_BLANK, QS500_DIGIT_BLANK, 0U};
     if (!s_poweron_selftest_active && !s_boot_display_active) {
         App_Work_Mode_t ui_mode = App_Work_GetMode();
-        if ((ui_mode == APP_WORK_MODE_WORK) || (ui_mode == APP_WORK_MODE_ERROR)) {
+        if ((ui_mode == APP_WORK_MODE_WORK) || (ui_mode == APP_WORK_MODE_ERROR) || (target_speed > 0U)) {
             if (!s_qs500_mileage_phase_started) {
                 s_qs500_mileage_phase_started = true;
                 s_qs500_mileage_phase_start_ms = sys_tick_1ms;
