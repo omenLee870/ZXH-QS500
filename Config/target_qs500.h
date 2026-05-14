@@ -219,8 +219,8 @@
 #define C_BAT_LEVEL_DEBOUNCE_COUNT      (30U)   /* 电量格缓变计数 */
 
 /* 48V 电池阈值（单位 10mV），低到高对应 0~4 格分界。 */
-#define C_BAT_48V_0                     (4200U)
-#define C_BAT_48V_1                     (4350U)
+#define C_BAT_48V_0                     (4250U)
+#define C_BAT_48V_1                     (440U)
 #define C_BAT_48V_2                     (4500U)
 #define C_BAT_48V_3                     (4650U)
 #define C_BAT_48V_4                     (4800U)
