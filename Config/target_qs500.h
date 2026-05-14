@@ -172,6 +172,7 @@
  */
 #define APP_ODO_FLASH_OFFSET            (128U)
 #define APP_ODO_SAVE_STEP_01KM          (1U)      /* 每0.1km置位保存请求，实际写入仅在OFF/显式请求 */
+#define APP_ODO_PERIODIC_SAVE_MS        (300000UL)/* 持续上电时，待保存里程每5分钟落盘一次 */
 /* 可调射频参数（沿用旧工程默认） */
 #define WS1850_CFG_GSN                  (0x88U)
 #define WS1850_CFG_CWGSP                (0x20U)

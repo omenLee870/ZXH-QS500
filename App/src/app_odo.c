@@ -5,8 +5,8 @@
  * 设计说明：
  * 1) 速度来源：g_yxt_data.speed（单位 km/h，已由协议层滤波）；
  * 2) 积分方式：按 dt_ms 做定点积分，避免浮点与累计误差；
- * 3) 保存策略：RUN 期间只置“待保存”标志，不执行 Flash 擦写；
- *    真正写入仅在 OFF 入口或显式请求时执行，优先保障显示刷新稳定性；
+ * 3) 保存策略：RUN 期间只置“待保存”标志，持续上电时按周期落盘；
+ *    速度归零不立即写 Flash，OFF 入口或显式请求仍立即保存，优先保障显示刷新稳定性；
  * 4) 存储方式：使用 BSP Flash 用户页中的偏移区，避免覆盖 NFC 白名单数据。
  */
 #include "app_odo.h"
@@ -34,6 +34,10 @@ extern volatile uint32_t sys_tick_1ms;
 #ifndef APP_ODO_SAVE_STEP_01KM
 /* 里程变化保存步进：每增加 N*0.1km 置位“需要保存”标志（不在 RUN 立即写 Flash）。 */
 #define APP_ODO_SAVE_STEP_01KM           (1U)
+#endif
+#ifndef APP_ODO_PERIODIC_SAVE_MS
+/* 持续上电时的周期保存间隔，单位 ms。 */
+#define APP_ODO_PERIODIC_SAVE_MS         (300000UL)
 #endif
 #ifndef QS500_ODO_RESET_FORCE_SPEED_ZERO_TEST
 /* 清零功能联调开关：1=忽略 YXT 速度并固定按 0km/h 处理；0=使用真实 YXT 速度。 */
@@ -76,6 +80,8 @@ static uint64_t s_odo_mm_num_acc = 0ULL;
 static uint32_t s_odo_last_calc_ms = 0U;
 /* 最近一次保存时的总里程（0.1km），用于步进保存判断。 */
 static uint32_t s_odo_last_saved_01km = 0U;
+/* 最近一次 Flash 保存时间戳（ms），用于持续上电周期保存。 */
+static uint32_t s_odo_last_save_ms = 0U;
 /* 保存请求标志：由步进/定时/下电触发。 */
 static bool s_odo_save_pending = false;
 
@@ -207,6 +213,7 @@ static bool App_ODO_SaveToFlash(void)
     }
 
     s_odo_last_saved_01km = g_app_odo_status.total_01km;
+    s_odo_last_save_ms = sys_tick_1ms;
     s_odo_save_pending = false;
     return true;
 }
@@ -243,6 +250,7 @@ void App_ODO_Init(void)
     s_odo_mm_num_acc = 0ULL;
     s_odo_last_calc_ms = sys_tick_1ms;
     s_odo_last_saved_01km = 0U;
+    s_odo_last_save_ms = sys_tick_1ms;
     s_odo_save_pending = false;
 
     if (!App_ODO_LoadFromFlash()) {
@@ -281,8 +289,12 @@ void App_ODO_Task(void)
         if ((g_app_odo_status.total_01km - s_odo_last_saved_01km) >= APP_ODO_SAVE_STEP_01KM) {
             s_odo_save_pending = true;
         }
-    } else if (s_odo_save_pending) {
-        /* 速度为 0 时消费保存请求，把已累计里程在空闲时落盘。 */
+    }
+
+    if (s_odo_save_pending &&
+        App_Work_IsMode(APP_WORK_MODE_WORK) &&
+        ((now_ms - s_odo_last_save_ms) >= APP_ODO_PERIODIC_SAVE_MS)) {
+        /* 持续上电时按周期保存，避免速度归零瞬间擦写 Flash 造成显示抖动。 */
         (void)App_ODO_SaveToFlash();
     }
 }
