@@ -78,6 +78,8 @@
 #define QS500_G8_SEG_E          QS500_U4_OUT(11)
 #define QS500_G8_SEG_F          QS500_U4_OUT(12)
 #define QS500_G8_SEG_G          QS500_U4_OUT(13)
+/* 挡位8显示字母 R（七段近似）：a、b、c、e、f、g 段点亮。 */
+#define QS500_G8_CHAR_R         (QS500_G8_SEG_A | QS500_G8_SEG_B | QS500_G8_SEG_C | QS500_G8_SEG_E | QS500_G8_SEG_F | QS500_G8_SEG_G)
 
 /* DB/DC 组：速度数码（双段并联）
  * a,b,c,d,e,f,g -> (0|1),(2|3),(4|5),(6|7),(8|9),(10|11),(12|13)
@@ -91,8 +93,6 @@
 #define QS500_SPD_SEG_G         (QS500_U4_OUT(12) | QS500_U4_OUT(13))
 /* 速度个位显示字母 P：a、b、e、f、g 段点亮。 */
 #define QS500_SPD_CHAR_P        (QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_E | QS500_SPD_SEG_F | QS500_SPD_SEG_G)
-/* 速度个位显示字母 R（七段近似）：a、b、c、e、f、g 段点亮。 */
-#define QS500_SPD_CHAR_R        (QS500_SPD_SEG_A | QS500_SPD_SEG_B | QS500_SPD_SEG_C | QS500_SPD_SEG_E | QS500_SPD_SEG_F | QS500_SPD_SEG_G)
 
 #define QS500_DB_RESERVED_2     QS500_U4_OUT(14)  /* 预留2 */
 #define QS500_DB_RESERVED_3     QS500_U4_OUT(15)  /* 预留3 */
@@ -1261,7 +1261,8 @@ void App_UI_Logic_Task(void) {
                     show_voltage_set_u_char = true;
                 } else if (phase_elapsed_ms < (QS500_VOLTAGE_SET_PREVIEW_MS + UI_BOOT_ODO_PREVIEW_MS)) {
                     QS500_FormatKmTo5Digits(App_ODO_GetTotal01km() / 10UL, mileage_digits5);
-                    soc_digits3[0] = QS500_DIGIT_BLANK;
+                    /* 总里程阶段：点亮 SOC 百位“1”段，作为左侧辅助位。 */
+                    soc_digits3[0] = 1U;
                     soc_digits3[1] = mileage_digits5[0];
                     soc_digits3[2] = mileage_digits5[1];
                     mileage_digits3[0] = mileage_digits5[2];
@@ -1356,9 +1357,27 @@ void App_UI_Logic_Task(void) {
     uint16_t u2_da = 0U, u2_db = 0U, u2_dc = 0U;
     uint16_t u7_da = 0U, u7_db = 0U, u7_dc = 0U;
 
-    /* READY：一线通在线时常亮两颗 READY 灯，表示仪表已收到控制器有效数据。 */
-    if (yxt_online) {
-        u4_da |= (QS500_DA_READY_1 | QS500_DA_READY_2);
+    /* READY 显示条件：
+     * 1) 一线通在线；
+     * 2) 当前速度为 0；
+     * 3) 仪表错误态为 NONE，且无控制器/电机/刹车/转把故障；
+     * 4) 非 P 档、非 R 档；
+     * 5) 无欠压。
+     */
+    {
+        bool ready_on = yxt_online &&
+                        (speed == 0U) &&
+                        (g_dash_error_state == DASH_ERR_NONE) &&
+                        (!yxt_motor_fault) &&
+                        (!yxt_controller_fault) &&
+                        (!yxt_brake_fault) &&
+                        (!yxt_throttle_fault) &&
+                        (!yxt_parking) &&
+                        (!yxt_reverse) &&
+                        (!yxt_under_vol);
+        if (ready_on) {
+            u4_da |= (QS500_DA_READY_1 | QS500_DA_READY_2);
+        }
     }
 
     /* NY8 灯测状态（左/右转、示廓、雾灯、大灯）。
@@ -1414,32 +1433,37 @@ void App_UI_Logic_Task(void) {
         u4_dc |= QS500_DC_TCS;
     }
 
-    /* 挡位图标与挡位 8 数字：gear=1~9 时显示，超过 9 时限幅到 9。 */
+    /* 挡位图标与挡位 8 显示：
+     * 1) R 档有效时优先显示字母 R；
+     * 2) 否则按 gear=1~9 显示数字，超过 9 时限幅到 9；
+     * 3) 当 R 与 1~9 都无效时，默认显示 0。
+     */
     {
         uint8_t gear = yxt_gear;
-        if (gear > 9U) gear = 9U;
-        if (gear >= 1U) {
-            u4_da |= QS500_DA_GEAR_ICON;
-            u4_da |= QS500_GEAR_DIGIT_MASK[gear];
+        uint8_t gear_digit = 0U;
+        u4_da |= QS500_DA_GEAR_ICON;
+        if (yxt_reverse) {
+            u4_da |= QS500_G8_CHAR_R;
+        } else {
+            if (gear > 9U) gear = 9U;
+            if (gear >= 1U) {
+                gear_digit = gear;
+            }
+            u4_da |= QS500_GEAR_DIGIT_MASK[gear_digit];
         }
     }
 
     /* 速度区显示规则：
      * 1) P 档：十位熄灭，仅在个位显示字母 P；
-     * 2) R 档：十位熄灭，仅在个位显示字母 R（近似段码）；
-     * 3) 其它：DB=十位，DC=个位。
+     * 2) 其它：DB=十位，DC=个位。
      */
     {
         bool show_parking_char = yxt_parking;
-        bool show_reverse_char = yxt_reverse;
 #if QS500_NY8_FRAME_DEBUG_ENABLE
         show_parking_char = false;
-        show_reverse_char = false;
 #endif
         if (show_parking_char) {
             u4_dc |= QS500_SPD_CHAR_P;
-        } else if (show_reverse_char) {
-            u4_dc |= QS500_SPD_CHAR_R;
         } else {
             u4_db |= QS500_SPD_DIGIT_MASK[speed_tens];
             u4_dc |= QS500_SPD_DIGIT_MASK[speed_ones];

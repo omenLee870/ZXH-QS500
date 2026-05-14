@@ -462,10 +462,8 @@ void YXT_Decode_Task(void) {
 
         if (speed_mode >= 7U) {
             g_yxt_data.gear = 7U;
-        } else if (speed_mode == 0U) {
-            /* 无三速控制器时维持 1 档显示，兼容现有 UI 语义。 */
-            g_yxt_data.gear = 1U;
         } else {
+            /* 挡位默认 0，仅在收到明确档位编码时显示对应档位。 */
             g_yxt_data.gear = speed_mode;
         }
 
@@ -528,7 +526,7 @@ void YXT_Decode_Task(void) {
         g_yxt_data.speed = Apply_Speed_Filter(speed_x100);
     }
 
-    /* TLGX 历史档位语义：D6 优先，D1:D0 辅助 */
+    /* TLGX 档位语义：D6 优先，D1:D0 辅助；无明确档位时保持 0 档。 */
     if (s_yxt_core.buf[4] & 0x40U) {
         g_yxt_data.gear = 4U;
     } else if ((s_yxt_core.buf[4] & 0x03U) == 0x03U) {
@@ -536,7 +534,7 @@ void YXT_Decode_Task(void) {
     } else if (s_yxt_core.buf[4] & 0x02U) {
         g_yxt_data.gear = 2U;
     } else {
-        g_yxt_data.gear = 1U;
+        g_yxt_data.gear = 0U;
     }
     YXT_Apply_Speed_Limit_By_Gear();
 
@@ -598,7 +596,7 @@ void YXT_Decode_Task(void) {
         g_yxt_data.speed = Apply_Speed_Filter(speed_x100);
     }
 
-    /* Y34B 保持历史档位语义，避免回归：D6优先，D1:D0 为辅助。 */
+    /* Y34B 档位语义：D6 优先，D1:D0 为辅助；无明确档位时保持 0 档。 */
     if (s_yxt_core.buf[4] & 0x40U) {
         g_yxt_data.gear = 4U;
     } else if ((s_yxt_core.buf[4] & 0x03U) == 0x03U) {
@@ -606,7 +604,7 @@ void YXT_Decode_Task(void) {
     } else if (s_yxt_core.buf[4] & 0x02U) {
         g_yxt_data.gear = 2U;
     } else {
-        g_yxt_data.gear = 1U;
+        g_yxt_data.gear = 0U;
     }
     YXT_Apply_Speed_Limit_By_Gear();
 
