@@ -53,6 +53,17 @@
 #define SOC_LEVEL_3_LIMIT               (60U)
 #define SOC_LEVEL_4_LIMIT               (80U)
 #define SOC_LEVEL_5_LIMIT               (100U)
+/* 速度限幅策略（手动代码配置，不走协议位）：
+ * SPEED_LIMIT_MANUAL_MODE:
+ * 0 = 解除限速（直接 99）
+ * 1 = 限速（按档位上限）
+ */
+#define SPEED_LIMIT_MANUAL_MODE          (0U)
+#define SPEED_VALUE_MAX_LEVEL_0          (25U)
+#define SPEED_VALUE_MAX_LEVEL_1          (28U)
+#define SPEED_VALUE_MAX_LEVEL_2          (36U)
+#define SPEED_VALUE_MAX_LEVEL_3          (42U)
+#define SPEED_VALUE_MAX_LEVEL_4          (42U)
 
 /* --- 引脚映射配置 --- */
 /* SM16306（V1.1 已确认）

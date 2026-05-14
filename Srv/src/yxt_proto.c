@@ -74,14 +74,6 @@
 #define SOC_LEVEL_5_LIMIT              (100U)
 #endif
 
-/* 速度显示限幅，当前各档默认不限制，保留按档限速的配置入口。 */
-#define SPEED_NO_LIMIT 99
-#define SPEED_VALUE_MAX_LEVEL_NULL    SPEED_NO_LIMIT
-#define SPEED_VALUE_MAX_LEVEL_1    SPEED_NO_LIMIT
-#define SPEED_VALUE_MAX_LEVEL_2    SPEED_NO_LIMIT
-#define SPEED_VALUE_MAX_LEVEL_3    SPEED_NO_LIMIT
-#define SPEED_VALUE_MAX_LEVEL_4    SPEED_NO_LIMIT
-
 /* --- 滤波与消抖宏参数 (可根据实际手感微调) --- */
 #ifndef SPEED_FILTER_ALPHA
 #define SPEED_FILTER_ALPHA            (5U)
@@ -135,7 +127,6 @@ static struct {
     uint8_t  speed_zero_cnt;           /* 低速归零确认计数器。 */
     bool     soc_inited;               /* SOC 是否已完成首次有效确认。 */
 } s_yxt_core = {0};
-
 /* 一线通输出给 UI/业务层的全局数据。 */
 YXT_Data_t g_yxt_data = {0};
 /* 当前仪表错误状态，YXT 离线时置为 E1。 */
@@ -211,17 +202,28 @@ static void YXT_On_Valid_Frame(uint32_t now_ms) {
 /**
  * @brief 根据当前档位对显示速度做上限保护。
  *
- * 当前默认各档上限都是 SPEED_NO_LIMIT，该函数保留项目后续按档限速的统一入口。
+ * 限速模式下按档位上限限幅；解除限速直接放到 99。
+ * 限速模式来源于目标配置 SPEED_LIMIT_MANUAL_MODE，不再绑定协议位。
  */
 static void YXT_Apply_Speed_Limit_By_Gear(void) {
-    if (g_yxt_data.gear >= 4U) {
-        if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_4) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_4;
-    } else if (g_yxt_data.gear == 3U) {
-        if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_3) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_3;
-    } else if (g_yxt_data.gear == 2U) {
-        if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_2) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_2;
-    } else {
-        if (g_yxt_data.speed > SPEED_VALUE_MAX_LEVEL_1) g_yxt_data.speed = SPEED_VALUE_MAX_LEVEL_1;
+    uint8_t speed_max = 99U;
+
+    if (SPEED_LIMIT_MANUAL_MODE != 0U) {
+        if (g_yxt_data.gear >= 4U) {
+            speed_max = SPEED_VALUE_MAX_LEVEL_4;
+        } else if (g_yxt_data.gear == 3U) {
+            speed_max = SPEED_VALUE_MAX_LEVEL_3;
+        } else if (g_yxt_data.gear == 2U) {
+            speed_max = SPEED_VALUE_MAX_LEVEL_2;
+        } else if (g_yxt_data.gear == 1U) {
+            speed_max = SPEED_VALUE_MAX_LEVEL_1;
+        } else {
+            speed_max = SPEED_VALUE_MAX_LEVEL_0;
+        }
+    }
+
+    if (g_yxt_data.speed > speed_max) {
+        g_yxt_data.speed = speed_max;
     }
 }
 
