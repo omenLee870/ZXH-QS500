@@ -178,6 +178,7 @@ static const uint16_t QS500_SPD_DIGIT_MASK[10] = {
 };
 
 /* 速度区逐段点亮诊断用：索引 0~6 对应 a~g。 */
+#if defined(PROJECT_TARGET_QS500) && (QS500_SPEED_DIAG_ENABLE == 1U) && (QS500_SPEED_DIAG_MODE == 1U)
 static const uint16_t QS500_SPD_SEG_SINGLE_MASK[7] = {
     QS500_SPD_SEG_A,
     QS500_SPD_SEG_B,
@@ -187,7 +188,10 @@ static const uint16_t QS500_SPD_SEG_SINGLE_MASK[7] = {
     QS500_SPD_SEG_F,
     QS500_SPD_SEG_G
 };
+#endif
 
+#if defined(PROJECT_TARGET_QS500) && (QS500_SPEED_DIAG_ENABLE == 1U) && \
+    (QS500_SPEED_DIAG_MODE != 0U) && (QS500_SPEED_DIAG_MODE != 1U)
 typedef struct {
     uint16_t u4_da;
     uint16_t u4_db;
@@ -245,6 +249,7 @@ static const QS500_DiagFrame_t QS500_LAMP_DIAG_FRAMES[] = {
     {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, QS500_DC_THROTTLE_FAULT},
     {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, QS500_DC_LOGO_MASK}
 };
+#endif
 
 /* QS500 挡位 8 数码段码表：索引 0~9 对应显示数字 0~9。 */
 static const uint16_t QS500_GEAR_DIGIT_MASK[10] = {
@@ -574,6 +579,8 @@ static void QS500_FormatKmTo5Digits(uint32_t km_val, uint8_t digits5[5])
 
 }
 
+#if defined(PROJECT_TARGET_QS500) && (QS500_SOC_DIGIT_ENABLE == 1U) && \
+    (QS500_VOLTAGE_DIGIT_TEST_ENABLE == 0U)
 /**
  * @brief 把 SOC 百分比格式化成三位十进制并抑制无效前导 0。
  * @param soc_percent SOC 百分比，范围 0~100（超范围会被限幅）。
@@ -606,6 +613,7 @@ static void QS500_FormatSocPercentTo3Digits(uint8_t soc_percent, uint8_t digits3
     }
     digits3[2] = ones;
 }
+#endif
 
 /**
  * @brief 将里程三位数字写入 U7（百位 DA、十位 DA+DB、个位 DB）。
@@ -647,6 +655,7 @@ static void QS500_ApplySoc3DigitsToU2(const uint8_t digits3[3], uint16_t *u2_dc)
     }
 }
 
+#if defined(PROJECT_TARGET_QS500) && (QS500_VOLTAGE_DIGIT_TEST_ENABLE == 1U)
 /**
  * @brief 将电池电压按整数 V 显示到里程十位和个位。
  * @param voltage_10mv 电池电压，单位 10mV（例如 6200 表示 62.00V）。
@@ -669,6 +678,7 @@ static void QS500_ApplyVoltage2DigitsToOdo(uint16_t voltage_10mv, uint16_t *u7_d
 
     QS500_ApplyMileage3DigitsToU7(QS500_DIGIT_BLANK, d1, d0, u7_da, u7_db);
 }
+#endif
 
 /**
  * @brief 重置 ODO 清零手势跟踪状态。
@@ -1212,7 +1222,9 @@ void App_UI_Logic_Task(void) {
     bool yxt_controller_fault = g_yxt_data.is_controller_fault;
     bool yxt_brake_fault = g_yxt_data.is_brake;
     bool yxt_throttle_fault = g_yxt_data.is_throttle_fault;
+#if (QS500_SOC_DIGIT_ENABLE == 1U) && (QS500_VOLTAGE_DIGIT_TEST_ENABLE == 0U)
     uint8_t yxt_soc_percent = g_yxt_data.soc_percent;
+#endif
 
     if (qs500_yxt_offline_fallback) {
         yxt_tcs = false;
@@ -1224,7 +1236,9 @@ void App_UI_Logic_Task(void) {
         yxt_controller_fault = false;
         yxt_brake_fault = false;
         yxt_throttle_fault = false;
+#if (QS500_SOC_DIGIT_ENABLE == 1U) && (QS500_VOLTAGE_DIGIT_TEST_ENABLE == 0U)
         yxt_soc_percent = 0U;
+#endif
     }
 
     /* 欠压显示最高优先级：

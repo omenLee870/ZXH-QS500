@@ -142,14 +142,6 @@ static bool NY8_DAT_BitToBool(uint8_t frame, uint8_t bit_pos)
 }
 
 /**
- * @brief 判断脉宽是否处于指定窗口内。
- */
-static bool NY8_IsInRange(uint16_t v, uint16_t min_v, uint16_t max_v)
-{
-    return (v >= min_v) && (v <= max_v);
-}
-
-/**
  * @brief 带容差的窗口判断，避免采样相位抖动导致边界误判。
  * @param v 实际宽度（100us ticks）。
  * @param min_v 理论最小值。

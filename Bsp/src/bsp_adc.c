@@ -64,6 +64,12 @@
 #define C_BAT_LOW_SPLIT_DELTA_10MV             (15U)
 #endif
 
+#if C_AUTO_VOL_RANGE && (!defined(PROJECT_TARGET_QS500) || FEATURE_QS500_DYQH_LOW_USE_AUTO_RANGE)
+#define BSP_ADC_AUTO_RANGE_STATE_ENABLE        (1U)
+#else
+#define BSP_ADC_AUTO_RANGE_STATE_ENABLE        (0U)
+#endif
+
 /* 不同电池系统的电量分档阈值，单位 10mV。 */
 #ifndef C_BAT_48V_0
 #define C_BAT_48V_0                            (4600U)
@@ -115,7 +121,7 @@ static uint8_t s_bat_state = 0U;                          /* 0..5 */
 static uint8_t s_bat_buf = 0U;
 /* 电量档位变更防抖计数，避免电压在阈值附近来回跳格。 */
 static uint8_t s_bat_debounce = 0U;
-#if C_AUTO_VOL_RANGE
+#if BSP_ADC_AUTO_RANGE_STATE_ENABLE
 /* 自动电压档位识别状态：仅在上电初期未锁定前参与更新。 */
 static uint8_t s_auto_range_cnt = 0U;
 static uint8_t s_auto_range_done = 0U;
@@ -311,13 +317,13 @@ void bsp_adc_battery_force_update_fast(void)
     if (BSP_ADC_IsDyqhForce60V()) {
         /* DYQH 为高时，直接按 60V 档位处理。 */
         s_bat_set = 1U;
-#if C_AUTO_VOL_RANGE
+#if BSP_ADC_AUTO_RANGE_STATE_ENABLE
         s_auto_range_done = 1U;
         s_auto_range_cnt = 30U;
 #endif
     } else {
 #if FEATURE_QS500_DYQH_LOW_USE_AUTO_RANGE
-    #if C_AUTO_VOL_RANGE
+    #if BSP_ADC_AUTO_RANGE_STATE_ENABLE
         if (s_bat_voltage_10mv >= C_AUTO_VOL_72V_MIN) {
             s_bat_set = 2U;
         } else if (s_bat_voltage_10mv <= C_AUTO_VOL_48V_MAX) {
@@ -339,7 +345,7 @@ void bsp_adc_battery_force_update_fast(void)
         if (s_bat_set > 2U) {
             s_bat_set = 2U;
         }
-#if C_AUTO_VOL_RANGE
+#if BSP_ADC_AUTO_RANGE_STATE_ENABLE
         /* 保持自动判档状态机锁定，避免后台判档覆盖固定策略。 */
         s_auto_range_done = 1U;
         s_auto_range_cnt = 30U;
@@ -447,13 +453,13 @@ void bsp_adc_battery_update_100ms(void)
     if (dyqh_force_60v) {
         /* DYQH 为高时，电池系统档位固定为 60V。 */
         s_bat_set = 1U;
-#if C_AUTO_VOL_RANGE
+#if BSP_ADC_AUTO_RANGE_STATE_ENABLE
         s_auto_range_done = 1U;
         s_auto_range_cnt = 30U;
 #endif
     } else {
 #if FEATURE_QS500_DYQH_LOW_USE_AUTO_RANGE
-#if C_AUTO_VOL_RANGE
+#if BSP_ADC_AUTO_RANGE_STATE_ENABLE
         /* DYQH 从高切到低后，重新开启自动判档窗口。 */
         if (s_dyqh_force_last) {
             s_auto_range_done = 0U;
@@ -482,14 +488,14 @@ void bsp_adc_battery_update_100ms(void)
         /* DYQH 低电平默认固定档位（当前需求为 72V）。 */
         s_bat_set = (uint8_t)C_DYQH_LOW_DEFAULT_SET;
         if (s_bat_set > 2U) s_bat_set = 2U;
-#if C_AUTO_VOL_RANGE
+#if BSP_ADC_AUTO_RANGE_STATE_ENABLE
         /* 固定档位模式下保持自动判档状态机锁定。 */
         s_auto_range_done = 1U;
         s_auto_range_cnt = 30U;
 #endif
 #endif
     }
-#if C_AUTO_VOL_RANGE
+#if BSP_ADC_AUTO_RANGE_STATE_ENABLE
     s_dyqh_force_last = dyqh_force_60v;
 #endif
 
